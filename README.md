@@ -95,11 +95,13 @@ Reinforcement learning agent trained with Proximal Policy Optimization (PPO) and
 ## Contributions
 
 <p align="center">
-  <img src="assets/contributions.svg?v=2" width="100%" alt="The Contribution Planet — 3D GitHub contribution graph for bhavikpatil15" />
+  <a href="https://universe.cosmocom.in">
+    <img src="assets/contributions.svg?v=2" width="100%" alt="The Contribution Planet — Click to launch the interactive 3D Contribution Universe" />
+  </a>
 </p>
 
 <p align="center">
-  <sub><a href="https://universe.cosmocom.in">Explore my universe ↗</a></sub>
+  <sub><a href="https://universe.cosmocom.in"><strong>Explore my interactive 3D universe ↗</strong></a></sub>
 </p>
 
 ## Stack

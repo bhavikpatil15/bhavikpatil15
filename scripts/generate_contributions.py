@@ -33,12 +33,12 @@ PLANET_R = 268.0
 
 # Fixed project landmark definitions (lat_deg, lon_deg on front hemisphere)
 LANDMARKS = [
-    {"idx": "01", "name": "PORTFOLIO", "repo": "portfolio", "side": "left", "slot_y": 245, "lat": 32, "lon": -38, "featured": True},
-    {"idx": "02", "name": "ROCKET LANDING PPO", "repo": "rocket-landing-ppo", "side": "left", "slot_y": 415, "lat": 4, "lon": -52, "featured": False},
-    {"idx": "03", "name": "VEGA OS", "repo": "Vega-OS", "side": "left", "slot_y": 585, "lat": -26, "lon": -34, "featured": False},
-    {"idx": "04", "name": "CHESS ENGINE", "repo": "Chess-engine", "side": "right", "slot_y": 245, "lat": 30, "lon": 36, "featured": False},
-    {"idx": "05", "name": "NEAR EARTH OBJECT TRACKER", "repo": "Near-earth-object-tracker", "side": "right", "slot_y": 415, "lat": 2, "lon": 54, "featured": False},
-    {"idx": "06", "name": "GRIEVEASE", "repo": "Complaint-management", "side": "right", "slot_y": 585, "lat": -28, "lon": 32, "featured": False},
+    {"idx": "01", "name": "PORTFOLIO", "repo": "portfolio", "side": "left", "slot_y": 235, "lat": 32, "lon": -38, "featured": True},
+    {"idx": "02", "name": "ROCKET LANDING", "repo": "rocket-landing-ppo", "side": "left", "slot_y": 418, "lat": 4, "lon": -52, "featured": False},
+    {"idx": "03", "name": "VEGA OS", "repo": "Vega-OS", "side": "left", "slot_y": 600, "lat": -26, "lon": -34, "featured": False},
+    {"idx": "04", "name": "CHESS ENGINE", "repo": "Chess-engine", "side": "right", "slot_y": 235, "lat": 30, "lon": 36, "featured": False},
+    {"idx": "05", "name": "NEO TRACKER", "repo": "Near-earth-object-tracker", "side": "right", "slot_y": 418, "lat": 2, "lon": 54, "featured": False},
+    {"idx": "06", "name": "GRIEVEASE", "repo": "Complaint-management", "side": "right", "slot_y": 600, "lat": -28, "lon": 32, "featured": False},
 ]
 
 
@@ -481,32 +481,32 @@ def build_svg(
         sy = lm["slot_y"]
 
         if lm["side"] == "left":
-            lx = 112
+            lx = 72
             elbow_x = 468
             tx_anchor = "start"
-            line_end_x = 348
+            line_end_x = 416
         else:
-            lx = 1688
+            lx = 1728
             elbow_x = 1332
             tx_anchor = "end"
-            line_end_x = 1452
+            line_end_x = 1384
 
         stroke_c = "#73D7FF" if is_feat else "#399BFF"
-        name_c = "#F0F6FC" if is_feat else "#C9D1D9"
-        accent_op = "0.85" if is_feat else "0.48"
-        dot_r = "4.8" if is_feat else "3.4"
+        name_c = "#F0F6FC" if is_feat else "#DCE6F2"
+        accent_op = "0.9" if is_feat else "0.55"
+        dot_r = "5.4" if is_feat else "4.0"
 
         annotations_svg.append(f"""
     <g>
-      <polyline points="{ax:.1f},{ay:.1f} {elbow_x},{sy} {line_end_x},{sy}" fill="none" stroke="{stroke_c}" stroke-width="{'1.25' if is_feat else '0.9'}" opacity="{accent_op}"/>
-      <circle cx="{ax:.1f}" cy="{ay:.1f}" r="{dot_r}" fill="#D5F5FF" stroke="{stroke_c}" stroke-width="1.2"/>
-      <circle cx="{ax:.1f}" cy="{ay:.1f}" r="{float(dot_r) + 4.5:.1f}" fill="none" stroke="#73D7FF" stroke-width="0.7" opacity="0.45">
+      <polyline points="{ax:.1f},{ay:.1f} {elbow_x},{sy} {line_end_x},{sy}" fill="none" stroke="{stroke_c}" stroke-width="{'1.6' if is_feat else '1.15'}" opacity="{accent_op}"/>
+      <circle cx="{ax:.1f}" cy="{ay:.1f}" r="{dot_r}" fill="#D5F5FF" stroke="{stroke_c}" stroke-width="1.4"/>
+      <circle cx="{ax:.1f}" cy="{ay:.1f}" r="{float(dot_r) + 5:.1f}" fill="none" stroke="#73D7FF" stroke-width="0.9" opacity="0.45">
         <animate attributeName="r" values="{float(dot_r)+2:.1f};{float(dot_r)+9:.1f};{float(dot_r)+2:.1f}" dur="4.2s" repeatCount="indefinite"/>
         <animate attributeName="opacity" values="0.6;0;0.6" dur="4.2s" repeatCount="indefinite"/>
       </circle>
-      <text x="{lx}" y="{sy - 8}" text-anchor="{tx_anchor}" fill="{stroke_c}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="1.8">{lm["idx"]} /</text>
-      <text x="{lx}" y="{sy + 14}" text-anchor="{tx_anchor}" fill="{name_c}" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif" font-size="{'16.5' if is_feat else '14'}" font-weight="{'700' if is_feat else '600'}" letter-spacing="1.1">{lm["name"]}</text>
-      <text x="{lx}" y="{sy + 33}" text-anchor="{tx_anchor}" fill="#8B949E" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">{commit_txt} authored</text>
+      <text x="{lx}" y="{sy - 16}" text-anchor="{tx_anchor}" fill="{stroke_c}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="700" letter-spacing="2.2">{lm["idx"]} /</text>
+      <text x="{lx}" y="{sy + 18}" text-anchor="{tx_anchor}" fill="{name_c}" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif" font-size="{'30' if is_feat else '26'}" font-weight="700" letter-spacing="1.2">{lm["name"]}</text>
+      <text x="{lx}" y="{sy + 44}" text-anchor="{tx_anchor}" fill="#9BA8B7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="17" font-weight="500">{commit_txt}</text>
     </g>""")
 
     # Elliptical satellite orbit tilted ~30 degrees (split back/front for true occlusion!)
@@ -607,8 +607,8 @@ def build_svg(
 
     <!-- Aerospace Heading -->
     <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif" text-anchor="middle">
-      <text x="900" y="62" fill="#F0F6FC" font-size="22" font-weight="600" letter-spacing="6.5">CONTRIBUTION UNIVERSE</text>
-      <text x="900" y="88" fill="#8B949E" font-size="11.5" font-weight="500" letter-spacing="3.8">365 DAYS OF DEVELOPMENT</text>
+      <text x="900" y="64" fill="#F0F6FC" font-size="30" font-weight="700" letter-spacing="7">CONTRIBUTION UNIVERSE</text>
+      <text x="900" y="94" fill="#9BA8B7" font-size="14.5" font-weight="500" letter-spacing="4">365 DAYS OF DEVELOPMENT</text>
     </g>
 
     <!-- Rear Orbital Path (behind planet for true 3D occlusion) -->
@@ -655,25 +655,25 @@ def build_svg(
     </g>
 
     <!-- Bottom Balanced Statistics Bar -->
-    <line x1="120" y1="752" x2="1680" y2="752" stroke="#1E2C42" stroke-width="1"/>
+    <line x1="90" y1="740" x2="1710" y2="740" stroke="#1E2C42" stroke-width="1.2"/>
     <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif" text-anchor="middle">
-      <text x="340" y="794" fill="#8B949E" font-size="11" font-weight="600" letter-spacing="2.4">TOTAL CONTRIBUTIONS</text>
-      <text x="340" y="838" fill="#F0F6FC" font-size="38" font-weight="700">{total:,}</text>
+      <text x="320" y="782" fill="#9BA8B7" font-size="14.5" font-weight="600" letter-spacing="2.4">TOTAL CONTRIBUTIONS</text>
+      <text x="320" y="838" fill="#F0F6FC" font-size="50" font-weight="700">{total:,}</text>
 
-      <line x1="528" y1="776" x2="528" y2="844" stroke="#1E2C42" stroke-width="1"/>
+      <line x1="518" y1="766" x2="518" y2="846" stroke="#1E2C42" stroke-width="1"/>
 
-      <text x="716" y="794" fill="#8B949E" font-size="11" font-weight="600" letter-spacing="2.4">ACTIVE DAYS</text>
-      <text x="716" y="838" fill="#F0F6FC" font-size="38" font-weight="700">{active_days:,}</text>
+      <text x="708" y="782" fill="#9BA8B7" font-size="14.5" font-weight="600" letter-spacing="2.4">ACTIVE DAYS</text>
+      <text x="708" y="838" fill="#F0F6FC" font-size="50" font-weight="700">{active_days:,}</text>
 
-      <line x1="900" y1="776" x2="900" y2="844" stroke="#1E2C42" stroke-width="1"/>
+      <line x1="900" y1="766" x2="900" y2="846" stroke="#1E2C42" stroke-width="1"/>
 
-      <text x="1084" y="794" fill="#8B949E" font-size="11" font-weight="600" letter-spacing="2.4">LONGEST STREAK</text>
-      <text x="1084" y="838" fill="#F0F6FC" font-size="38" font-weight="700">{longest_streak:,}d</text>
+      <text x="1092" y="782" fill="#9BA8B7" font-size="14.5" font-weight="600" letter-spacing="2.4">LONGEST STREAK</text>
+      <text x="1092" y="838" fill="#F0F6FC" font-size="50" font-weight="700">{longest_streak:,}d</text>
 
-      <line x1="1272" y1="776" x2="1272" y2="844" stroke="#1E2C42" stroke-width="1"/>
+      <line x1="1282" y1="766" x2="1282" y2="846" stroke="#1E2C42" stroke-width="1"/>
 
-      <text x="1460" y="794" fill="#8B949E" font-size="11" font-weight="600" letter-spacing="2.4">PEAK CONTRIBUTIONS</text>
-      <text x="1460" y="838" fill="#73D7FF" font-size="38" font-weight="700">{peak_day["count"]:,}</text>
+      <text x="1480" y="782" fill="#9BA8B7" font-size="14.5" font-weight="600" letter-spacing="2.4">PEAK CONTRIBUTIONS</text>
+      <text x="1480" y="838" fill="#73D7FF" font-size="50" font-weight="700">{peak_day["count"]:,}</text>
     </g>
 
     <!-- Quiet Footer & Intensity Legend -->

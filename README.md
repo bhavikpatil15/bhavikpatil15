@@ -55,28 +55,28 @@ Reinforcement learning agent trained with Proximal Policy Optimization (PPO) and
 <table>
   <tr>
     <td width="33.33%" valign="top">
-      <a href="https://complaint-management-seven-omega.vercel.app">
+      <a href="https://grievease-five.vercel.app/">
         <img src="assets/projects/grievease.jpg" width="100%" alt="GrievEase — Campus complaint management admin dashboard" />
       </a>
       <br/><strong>GrievEase</strong><br/>
       <sub>Campus grievance reporting & resolution dashboard for DMCE students and faculty.</sub><br/>
-      <sub><a href="https://complaint-management-seven-omega.vercel.app">Live</a> · <a href="https://github.com/bhavikpatil15/Complaint-management">GitHub</a></sub>
+      <sub><a href="https://grievease-five.vercel.app/">Live</a> · <a href="https://github.com/bhavikpatil15/Complaint-management">GitHub</a></sub>
     </td>
     <td width="33.33%" valign="top">
-      <a href="https://github.com/bhavikpatil15/ParkEase">
+      <a href="https://park.cosmocom.in/">
         <img src="assets/projects/parkease.jpg" width="100%" alt="ParkEase — Driver portal and digital parking passes" />
       </a>
       <br/><strong>ParkEase</strong><br/>
       <sub>Parking discovery and booking platform with digital passes, spot listings, and map view.</sub><br/>
-      <sub><a href="https://github.com/bhavikpatil15/ParkEase">GitHub</a> · <a href="assets/projects/parkease-map.jpg">Map View</a></sub>
+      <sub><a href="https://park.cosmocom.in/">Live</a> · <a href="https://github.com/bhavikpatil15/ParkEase">GitHub</a> · <a href="assets/projects/parkease-map.jpg">Map View</a></sub>
     </td>
     <td width="33.33%" valign="top">
-      <a href="https://bhavikpatil15.github.io/Deals-Mobile-V/">
+      <a href="https://bhavikpatil15.github.io/food-deals-ui/">
         <img src="assets/projects/deals-mobile.png" width="100%" alt="Deals Mobile V — Featured discount ticket UI" />
       </a>
       <br/><strong>Deals Mobile V</strong><br/>
       <sub>Mobile-first food deals interface highlighting discounted dishes across nearby kitchens.</sub><br/>
-      <sub><a href="https://bhavikpatil15.github.io/Deals-Mobile-V/">Live</a> · <a href="https://github.com/bhavikpatil15/Deals-Mobile-V">GitHub</a> · <a href="assets/projects/deals-mobile-list.jpg">List View</a></sub>
+      <sub><a href="https://bhavikpatil15.github.io/food-deals-ui/">Live</a> · <a href="https://github.com/bhavikpatil15/Deals-Mobile-V">GitHub</a> · <a href="assets/projects/deals-mobile-list.jpg">List View</a></sub>
     </td>
   </tr>
 </table>
@@ -95,7 +95,7 @@ Reinforcement learning agent trained with Proximal Policy Optimization (PPO) and
 ## Contributions
 
 <p align="center">
-  <img src="assets/contributions.svg" width="100%" alt="3D isometric GitHub contribution graph for bhavikpatil15" />
+  <img src="assets/contributions.svg?v=2" width="100%" alt="The Contribution Planet — 3D GitHub contribution graph for bhavikpatil15" />
 </p>
 
 <p align="center">

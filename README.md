@@ -23,9 +23,15 @@
 
 ### 01 · Personal Portfolio
 
-<a href="https://portfolio-public-amber.vercel.app">
-  <img src="assets/projects/portfolio-swarm.gif" width="100%" alt="Bhavik Patil Portfolio — Live cursor swarm intro animation" />
-</a>
+
+
+https://github.com/user-attachments/assets/ebcf1984-f72f-4eda-b3d2-6f3e7e56a9bf
+
+
+
+
+
+
 
 Interactive developer portfolio opening with a live collaborative cursor swarm that constructs the hero interface in real time.  
 `TypeScript` · `React` · `Vite` · `Tailwind CSS` &nbsp;&nbsp;|&nbsp;&nbsp; [Live Demo](https://portfolio-public-amber.vercel.app) · [GitHub](https://github.com/bhavikpatil15/portfolio)

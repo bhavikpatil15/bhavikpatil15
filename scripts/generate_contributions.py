@@ -307,7 +307,14 @@ def build_orbit_arc(rx: float, ry: float, tilt_deg: float, start_deg: float, end
     return " ".join(pts)
 
 
-def build_svg(days: list[dict], repo_stats: dict[str, int], username: str) -> str:
+def build_svg(
+    days: list[dict],
+    repo_stats: dict[str, int],
+    username: str,
+    yaw_deg: float = 48.0,
+    sat_angle_deg: float = 35.0,
+    static_sat: bool = False,
+) -> str:
     if not days:
         raise ValueError("Contribution dataset is empty")
 
@@ -319,7 +326,7 @@ def build_svg(days: list[dict], repo_stats: dict[str, int], username: str) -> st
     peak_day = max(days, key=lambda d: d["count"])
     max_count = max(peak_day["count"], 1)
 
-    yaw_deg, pitch_deg, tilt_deg = 48.0, -34.0, -17.5
+    pitch_deg, tilt_deg = -34.0, -17.5
     light_dir = v_norm((-0.52, 0.44, 0.73))
     cam_dir = (0.0, 0.0, 1.0)
 
@@ -508,6 +515,38 @@ def build_svg(days: list[dict], repo_stats: dict[str, int], username: str) -> st
     orbit_front = build_orbit_arc(orbit_rx, orbit_ry, orbit_tilt, 0, 180)
     orbit_full = build_orbit_arc(orbit_rx, orbit_ry, orbit_tilt, 0, 360, steps=150) + " Z"
 
+    # Satellite position for exact multi-frame 3D occlusion rendering
+    sat_rad = math.radians(sat_angle_deg)
+    orbit_tr = math.radians(orbit_tilt)
+    s_ex, s_ey = orbit_rx * math.cos(sat_rad), orbit_ry * math.sin(sat_rad)
+    sat_px = PLANET_CX + s_ex * math.cos(orbit_tr) - s_ey * math.sin(orbit_tr)
+    sat_py = PLANET_CY + s_ex * math.sin(orbit_tr) + s_ey * math.cos(orbit_tr)
+    sat_in_front = math.sin(sat_rad) >= 0
+    sat_scale = 0.86 + 0.24 * math.sin(sat_rad)
+    sat_markup = f"""      <rect x="-24" y="-4.2" width="15" height="8.4" rx="1" fill="#123C83" stroke="#73D7FF" stroke-width="0.75"/>
+      <line x1="-19" y1="-4.2" x2="-19" y2="4.2" stroke="#D5F5FF" stroke-width="0.55" opacity="0.7"/>
+      <line x1="-14" y1="-4.2" x2="-14" y2="4.2" stroke="#D5F5FF" stroke-width="0.55" opacity="0.7"/>
+      <rect x="9" y="-4.2" width="15" height="8.4" rx="1" fill="#123C83" stroke="#73D7FF" stroke-width="0.75"/>
+      <line x1="14" y1="-4.2" x2="14" y2="4.2" stroke="#D5F5FF" stroke-width="0.55" opacity="0.7"/>
+      <line x1="19" y1="-4.2" x2="19" y2="4.2" stroke="#D5F5FF" stroke-width="0.55" opacity="0.7"/>
+      <line x1="-9" y1="0" x2="-5.5" y2="0" stroke="#D5F5FF" stroke-width="1.1"/>
+      <line x1="5.5" y1="0" x2="9" y2="0" stroke="#D5F5FF" stroke-width="1.1"/>
+      <rect x="-5.5" y="-5" width="11" height="10" rx="1.6" fill="#DCE6F2" stroke="#080F1C" stroke-width="0.7"/>
+      <rect x="-2.8" y="-2.4" width="5.6" height="4.8" rx="0.6" fill="#399BFF"/>
+      <line x1="0" y1="5" x2="0" y2="8.5" stroke="#D5F5FF" stroke-width="0.8"/>
+      <circle cx="0" cy="-8" r="1.5" fill="#73D7FF"/>"""
+    sat_back_svg = f'    <g transform="translate({sat_px:.1f},{sat_py:.1f}) rotate({orbit_tilt}) scale({sat_scale:.2f})" opacity="0.85">\n{sat_markup}\n    </g>' if (static_sat and not sat_in_front) else ""
+    sat_front_svg = (
+        f'    <g transform="translate({sat_px:.1f},{sat_py:.1f}) rotate({orbit_tilt}) scale({sat_scale:.2f})" opacity="0.98">\n{sat_markup}\n    </g>'
+        if (static_sat and sat_in_front)
+        else (
+            "" if static_sat else f"""    <g opacity="0.96">
+      <animateMotion dur="22s" begin="-4s" repeatCount="indefinite" rotate="auto" path="{orbit_full}"/>
+{sat_markup}
+    </g>"""
+        )
+    )
+
     stars_svg = build_starfield(seed=77, count=125)
     grid_svg = build_grid_arcs(yaw_deg, pitch_deg, tilt_deg)
     updated = dt.date.today().isoformat()
@@ -574,6 +613,7 @@ def build_svg(days: list[dict], repo_stats: dict[str, int], username: str) -> st
 
     <!-- Rear Orbital Path (behind planet for true 3D occlusion) -->
     <path d="{orbit_back}" fill="none" stroke="#73D7FF" stroke-width="1" stroke-dasharray="3 5" opacity="0.28"/>
+{sat_back_svg}
 
     <!-- Atmospheric Halo -->
     <circle cx="{PLANET_CX}" cy="{PLANET_CY}" r="{PLANET_R + 74}" fill="url(#atmoOuter)">
@@ -606,27 +646,8 @@ def build_svg(days: list[dict], repo_stats: dict[str, int], username: str) -> st
     <!-- Front Orbital Path -->
     <path d="{orbit_front}" fill="none" stroke="#73D7FF" stroke-width="1.15" opacity="0.48"/>
 
-    <!-- Detailed Orbiting Telemetry Satellite (22s seamless orbit) -->
-    <g opacity="0.96">
-      <animateMotion dur="22s" begin="-4s" repeatCount="indefinite" rotate="auto" path="{orbit_full}"/>
-      <!-- Twin Blue Solar Panels -->
-      <rect x="-24" y="-4.2" width="15" height="8.4" rx="1" fill="#123C83" stroke="#73D7FF" stroke-width="0.75"/>
-      <line x1="-19" y1="-4.2" x2="-19" y2="4.2" stroke="#D5F5FF" stroke-width="0.55" opacity="0.7"/>
-      <line x1="-14" y1="-4.2" x2="-14" y2="4.2" stroke="#D5F5FF" stroke-width="0.55" opacity="0.7"/>
-      <rect x="9" y="-4.2" width="15" height="8.4" rx="1" fill="#123C83" stroke="#73D7FF" stroke-width="0.75"/>
-      <line x1="14" y1="-4.2" x2="14" y2="4.2" stroke="#D5F5FF" stroke-width="0.55" opacity="0.7"/>
-      <line x1="19" y1="-4.2" x2="19" y2="4.2" stroke="#D5F5FF" stroke-width="0.55" opacity="0.7"/>
-      <!-- Trusses & Spacecraft Body -->
-      <line x1="-9" y1="0" x2="-5.5" y2="0" stroke="#D5F5FF" stroke-width="1.1"/>
-      <line x1="5.5" y1="0" x2="9" y2="0" stroke="#D5F5FF" stroke-width="1.1"/>
-      <rect x="-5.5" y="-5" width="11" height="10" rx="1.6" fill="#DCE6F2" stroke="#080F1C" stroke-width="0.7"/>
-      <rect x="-2.8" y="-2.4" width="5.6" height="4.8" rx="0.6" fill="#399BFF"/>
-      <!-- Tiny Antenna + Blinking Navigation Light -->
-      <line x1="0" y1="5" x2="0" y2="8.5" stroke="#D5F5FF" stroke-width="0.8"/>
-      <circle cx="0" cy="-8" r="1.5" fill="#73D7FF">
-        <animate attributeName="opacity" values="0.2;1;0.2" dur="2.2s" repeatCount="indefinite"/>
-      </circle>
-    </g>
+    <!-- Detailed Orbiting Telemetry Satellite -->
+{sat_front_svg}
 
     <!-- Fixed Scientific Project Landmark Callouts -->
     <g id="project-landmarks">
@@ -680,12 +701,15 @@ def main() -> int:
     parser.add_argument("--input", default=None, help="Optional local contributions JSON file")
     parser.add_argument("--repo-stats", default=None, help="Optional local JSON mapping repo->commits")
     parser.add_argument("--output", default=str(DEFAULT_OUT))
+    parser.add_argument("--yaw", type=float, default=48.0, help="Planet rotation yaw in degrees")
+    parser.add_argument("--sat-angle", type=float, default=35.0, help="Satellite orbital angle in degrees")
+    parser.add_argument("--static-sat", action="store_true", help="Render satellite at fixed angle for frame capture")
     args = parser.parse_args()
 
     try:
         days = load_contributions(args.username, args.input)
         repo_stats = load_repo_stats(args.username, args.repo_stats)
-        svg = build_svg(days, repo_stats, args.username)
+        svg = build_svg(days, repo_stats, args.username, yaw_deg=args.yaw, sat_angle_deg=args.sat_angle, static_sat=args.static_sat)
     except Exception as exc:
         print(f"[error] Failed to generate Contribution Planet: {exc}", file=sys.stderr)
         return 1

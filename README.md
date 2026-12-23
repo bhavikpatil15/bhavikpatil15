@@ -15,9 +15,7 @@
   <sub>
     <a href="#01--personal-portfolio">01 Portfolio</a> &nbsp;·&nbsp;
     <a href="#02--chess-engine">02 Chess Engine</a> &nbsp;·&nbsp;
-    <a href="#03--vega-os">03 Vega OS</a> &nbsp;·&nbsp;
-    <a href="#04--rocket-landing-ppo">04 Rocket Landing PPO</a> &nbsp;·&nbsp;
-    <a href="#more-projects">More Projects</a>
+    <a href="#03--rocket-landing-ppo">03 Rocket Landing PPO</a>
   </sub>
 </p>
 
@@ -52,18 +50,7 @@ Custom alpha-beta chess engine with a dark web interface for playing against the
 
 ---
 
-### 03 · Vega OS
-
-<a href="https://github.com/bhavikpatil15/Vega-OS">
-  <img src="assets/projects/vega-os.jpg" width="100%" alt="Vega OS — Desktop environment and window management" />
-</a>
-
-Browser-based desktop operating system interface featuring draggable windows, workspaces, task management, editor, and built-in utilities.  
-`TypeScript` · `React` · `Vite` &nbsp;&nbsp;|&nbsp;&nbsp; [GitHub](https://github.com/bhavikpatil15/Vega-OS)
-
----
-
-### 04 · Rocket Landing PPO
+### 03 · Rocket Landing PPO
 
 <a href="https://github.com/bhavikpatil15/rocket-landing-ppo">
   <img src="assets/projects/rocket-landing.gif" width="100%" alt="Rocket Landing PPO — Reinforcement learning landing simulation" />

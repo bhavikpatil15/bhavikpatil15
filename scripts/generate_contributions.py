@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Generate assets/contributions.svg — 3D isometric GitHub contribution graph.
+"""Generate assets/contributions.svg — architectural 3D isometric contribution graph.
 
 Uses ONLY real GitHub contribution data. Data sources (in priority order):
-  1. --input <file>  (local JSON file matching Jogruber or normalized format)
+  1. --input <file>  (local JSON file)
   2. GitHub GraphQL API (when GITHUB_TOKEN or GH_TOKEN is present)
   3. Public endpoint: https://github-contributions-api.jogruber.de/v4/<user>?y=last
 
@@ -17,7 +17,6 @@ import json
 import math
 import os
 import sys
-import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -26,7 +25,7 @@ DEFAULT_OUT = ROOT / "assets" / "contributions.svg"
 DEFAULT_USER = "bhavikpatil15"
 
 WIDTH = 1200
-HEIGHT = 330
+HEIGHT = 360
 
 
 def fetch_from_graphql(username: str, token: str) -> list[dict]:
@@ -116,65 +115,82 @@ def load_contributions(username: str, input_path: str | None) -> list[dict]:
     return fetch_from_public_api(username)
 
 
-def palette_for_level(level: int) -> tuple[str, str, str, str]:
-    """Return (top_color, left_face, right_face, rim_stroke) for intensity 0..4."""
-    if level <= 0:
-        return ("#1C2330", "#11161F", "#0A0E15", "#263040")
-    if level == 1:
-        return ("#3B82F6", "#1D4ED8", "#173A9E", "#60A5FA")
-    if level == 2:
-        return ("#60A5FA", "#2563EB", "#1D4ED8", "#93C5FD")
-    if level == 3:
-        return ("#79C0FF", "#388BFD", "#1F6FEB", "#A5D6FF")
-    return ("#C8E6FF", "#58A6FF", "#1F6FEB", "#F0F6FC")
-
-
 def build_svg(days: list[dict], username: str) -> str:
     if not days:
         raise ValueError("Contribution dataset is empty")
 
-    # Sort chronologically and group into 53-week x 7-day grid (Sun=0 .. Sat=6)
     days = sorted(days, key=lambda d: d["date"])
     total = sum(d["count"] for d in days)
     active_days = sum(1 for d in days if d["count"] > 0)
-    max_count = max((d["count"] for d in days), default=1) or 1
+    peak_day = max(days, key=lambda d: d["count"])
+    max_count = max(peak_day["count"], 1)
 
     # Align start to Sunday
     first_dt = dt.date.fromisoformat(days[0]["date"])
-    leading_pad = (first_dt.weekday() + 1) % 7  # Python Mon=0 -> Sun=0
+    leading_pad = (first_dt.weekday() + 1) % 7
     grid_cells: list[tuple[int, int, dict]] = []
     for idx, d in enumerate(days):
         slot = idx + leading_pad
-        col = slot // 7
-        row = slot % 7
-        grid_cells.append((col, row, d))
+        grid_cells.append((slot // 7, slot % 7, d))
 
     num_cols = max(c for c, _, _ in grid_cells) + 1
     num_rows = 7
 
-    # Isometric projection tuning — fits all 53 weeks cleanly with generous side margins
-    tile_x = 18.2   # Horizontal step per week column
-    tile_y = 6.5    # Vertical slant per week column
-    row_x = -8.4    # Slight skew per weekday row
-    row_y = 10.6    # Vertical depth per weekday row
+    # Refined perspective-skewed architectural slab (wide 53-week sweep, natural depth)
+    # Row increases toward the viewer (down-left slightly), column moves rightward (slightly up)
+    col_x, col_y = 18.8, -0.85
+    row_x, row_y = -11.5, 13.8
 
-    # Cube half-vectors on base plane
-    wx, wy = tile_x * 0.42, tile_y * 0.42
-    rx, ry = row_x * 0.42, row_y * 0.42
+    # Tight machined gap between tiles (0.415 leaves crisp dark grooves)
+    gap = 0.415
+    cx_vec = (col_x * gap, col_y * gap)
+    rx_vec = (row_x * gap, row_y * gap)
 
-    # Compute raw bounding box to center cleanly
     def base_pt(c: int, r: int) -> tuple[float, float]:
-        x = c * tile_x + r * row_x
-        y = r * row_y - c * 0.72
-        return x, y
+        return c * col_x + r * row_x, c * col_y + r * row_y
 
-    xs, ys = zip(*(base_pt(c, r) for c in (0, num_cols - 1) for r in (0, num_rows - 1)))
-    mid_x = (min(xs) + max(xs)) / 2.0
-    mid_y = (min(ys) + max(ys)) / 2.0
-    offset_x = WIDTH / 2.0 - mid_x
-    offset_y = 198.0 - mid_y
+    corners_raw = [base_pt(c, r) for c in (0, num_cols - 1) for r in (0, num_rows - 1)]
+    min_x = min(p[0] for p in corners_raw)
+    max_x = max(p[0] for p in corners_raw)
+    min_y = min(p[1] for p in corners_raw)
+    max_y = max(p[1] for p in corners_raw)
 
-    # Subtle month labels along bottom-front edge (well above footer)
+    offset_x = WIDTH / 2.0 - (min_x + max_x) / 2.0
+    offset_y = 228.0 - (min_y + max_y) / 2.0
+
+    def tile_corners(cx: float, cy: float) -> tuple[tuple[float, float], ...]:
+        # Back-left, back-right, front-right, front-left
+        bl = (cx - cx_vec[0] - rx_vec[0], cy - cx_vec[1] - rx_vec[1])
+        br = (cx + cx_vec[0] - rx_vec[0], cy + cx_vec[1] - rx_vec[1])
+        fr = (cx + cx_vec[0] + rx_vec[0], cy + cx_vec[1] + rx_vec[1])
+        fl = (cx - cx_vec[0] + rx_vec[0], cy - cx_vec[1] + rx_vec[1])
+        return bl, br, fr, fl
+
+    def fmt(pts: tuple[tuple[float, float], ...]) -> str:
+        return " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+
+    # Machined aluminum plinth tray beneath the entire 53x7 matrix
+    pad = 0.65
+    p_bl = base_pt(-pad, -pad)
+    p_br = base_pt(num_cols - 1 + pad, -pad)
+    p_fr = base_pt(num_cols - 1 + pad, num_rows - 1 + pad)
+    p_fl = base_pt(-pad, num_rows - 1 + pad)
+    plinth_pts = tuple((offset_x + x, offset_y + y + 3) for x, y in (p_bl, p_br, p_fr, p_fl))
+    plinth_depth = 10.0
+    plinth_front = (
+        plinth_pts[3],
+        plinth_pts[2],
+        (plinth_pts[2][0], plinth_pts[2][1] + plinth_depth),
+        (plinth_pts[3][0], plinth_pts[3][1] + plinth_depth),
+    )
+    plinth_right = (
+        plinth_pts[2],
+        plinth_pts[1],
+        (plinth_pts[1][0], plinth_pts[1][1] + plinth_depth),
+        (plinth_pts[2][0], plinth_pts[2][1] + plinth_depth),
+    )
+
+    # Month labels cleanly positioned below the plinth front edge
     month_labels: list[str] = []
     seen_months: set[tuple[int, int]] = set()
     for col, row, d in grid_cells:
@@ -185,18 +201,18 @@ def build_svg(days: list[dict], username: str) -> str:
         if key not in seen_months and parsed.day <= 14:
             seen_months.add(key)
             bx, by = base_pt(col, row)
-            px = offset_x + bx
-            py = offset_y + by + 23
+            px = offset_x + bx - 2
+            py = offset_y + by + 29
             month_labels.append(
                 f'    <text x="{px:.1f}" y="{py:.1f}" text-anchor="middle" fill="#6E7681" '
-                f'font-size="9.5" letter-spacing="0.4">{parsed.strftime("%b")}</text>'
+                f'font-size="9.5" font-weight="500" letter-spacing="0.5">{parsed.strftime("%b").upper()}</text>'
             )
 
-    # Painter's algorithm: draw back rows first (smaller row), left-to-right columns
-    grid_cells.sort(key=lambda item: (item[1], item[0]))
+    # Strict back-to-front painter's sort by screen Y, then X
+    grid_cells.sort(key=lambda item: (base_pt(item[0], item[1])[1], base_pt(item[0], item[1])[0]))
 
+    floor_glows: list[str] = []
     bars_svg: list[str] = []
-    glow_svg: list[str] = []
 
     for col, row, d in grid_cells:
         count = d["count"]
@@ -206,57 +222,81 @@ def build_svg(days: list[dict], username: str) -> str:
             level = 1 if ratio < 0.25 else (2 if ratio < 0.5 else (3 if ratio < 0.78 else 4))
 
         bx, by = base_pt(col, row)
-        cx = offset_x + bx
-        cy = offset_y + by
+        cx, cy = offset_x + bx, offset_y + by
 
-        # Height curve: base graphite slab (6px) vs active soaring blue columns (up to 92px)
         if count <= 0:
-            h = 6.5
+            h = 6.0
         else:
             norm = math.sqrt(count / max_count)
-            h = 18.0 + norm * 78.0
+            h = 22.0 + norm * 102.0
 
-        top_c, left_c, right_c, stroke_c = palette_for_level(level)
-
-        # Diamond corners on base plane (top, right, bottom, left)
-        p_t = (cx - wx - rx, cy - wy - ry)
-        p_r = (cx + wx - rx, cy + wy - ry)
-        p_b = (cx + wx + rx, cy + wy + ry)
-        p_l = (cx - wx + rx, cy - wy + ry)
-
-        # Elevated top face corners
-        t_t = (p_t[0], p_t[1] - h)
-        t_r = (p_r[0], p_r[1] - h)
-        t_b = (p_b[0], p_b[1] - h)
-        t_l = (p_l[0], p_l[1] - h)
-
-        def fmt(pts: tuple[tuple[float, float], ...]) -> str:
-            return " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+        bl, br, fr, fl = tile_corners(cx, cy)
+        tbl = (bl[0], bl[1] - h)
+        tbr = (br[0], br[1] - h)
+        tfr = (fr[0], fr[1] - h)
+        tfl = (fl[0], fl[1] - h)
 
         title = f"{d['date']}: {count} contribution{'s' if count != 1 else ''}"
-        sw = "0.55" if count > 0 else "0.4"
 
-        if level >= 3:
-            glow_svg.append(
-                f'    <ellipse cx="{cx:.1f}" cy="{cy + 2:.1f}" rx="12" ry="6" '
-                f'fill="#388BFD" opacity="{0.14 + 0.08 * level:.2f}"/>'
+        if level <= 0:
+            # Subtle brushed dark graphite base tile with fine top-edge bevel
+            bars_svg.append(
+                f'    <g><title>{title}</title>'
+                f'<polygon points="{fmt((tfl, tfr, fr, fl))}" fill="url(#zeroFront)"/>'
+                f'<polygon points="{fmt((tfr, tbr, br, fr))}" fill="url(#zeroRight)"/>'
+                f'<polygon points="{fmt((tbl, tbr, tfr, tfl))}" fill="url(#zeroTop)" stroke="#2A3444" stroke-width="0.45"/>'
+                f'</g>'
+            )
+        else:
+            # Cast realistic soft blue bounce light onto the matte plinth beneath active columns
+            glow_op = {1: 0.22, 2: 0.32, 3: 0.44, 4: 0.58}[level]
+            glow_rx = 16 + level * 5
+            glow_ry = 7 + level * 2.2
+            floor_glows.append(
+                f'    <ellipse cx="{cx:.1f}" cy="{cy + 3:.1f}" rx="{glow_rx}" ry="{glow_ry:.1f}" '
+                f'fill="#388BFD" opacity="{glow_op:.2f}"/>'
             )
 
-        bars_svg.append(
-            f'    <g><title>{title}</title>'
-            f'<polygon points="{fmt((t_l, t_b, p_b, p_l))}" fill="{left_c}"/>'
-            f'<polygon points="{fmt((t_b, t_r, p_r, p_b))}" fill="{right_c}"/>'
-            f'<polygon points="{fmt((t_t, t_r, t_b, t_l))}" fill="{top_c}" stroke="{stroke_c}" stroke-width="{sw}"/>'
-            f'</g>'
-        )
+            top_grad = f"url(#topL{level})"
+            front_grad = f"url(#frontL{level})"
+            right_grad = f"url(#rightL{level})"
+            rim_col = {1: "#79C0FF", 2: "#A5D6FF", 3: "#CAE8FF", 4: "#FFFFFF"}[level]
+            rim_op = {1: 0.45, 2: 0.6, 3: 0.78, 4: 0.92}[level]
 
-    # Legend swatches
-    legend_items = []
-    for i, lvl in enumerate((0, 1, 2, 3, 4)):
-        top_c, _, _, stroke_c = palette_for_level(lvl)
+            peak_shimmer = ""
+            if level == 4:
+                peak_shimmer = (
+                    f'<polygon points="{fmt((tbl, tbr, tfr, tfl))}" fill="#FFFFFF" opacity="0.22">'
+                    f'<animate attributeName="opacity" values="0.12;0.38;0.12" dur="5.5s" repeatCount="indefinite"/>'
+                    f'</polygon>'
+                )
+
+            bars_svg.append(
+                f'    <g><title>{title}</title>'
+                # Front (key-lit) face with vertical light falloff + base ambient occlusion
+                f'<polygon points="{fmt((tfl, tfr, fr, fl))}" fill="{front_grad}"/>'
+                # Right (shadow) face
+                f'<polygon points="{fmt((tfr, tbr, br, fr))}" fill="{right_grad}"/>'
+                # Specular top cap
+                f'<polygon points="{fmt((tbl, tbr, tfr, tfl))}" fill="{top_grad}"/>'
+                f'{peak_shimmer}'
+                # Crisp machined front edge highlight ridge
+                f'<line x1="{tfl[0]:.1f}" y1="{tfl[1]:.1f}" x2="{tfr[0]:.1f}" y2="{tfr[1]:.1f}" '
+                f'stroke="{rim_col}" stroke-width="0.9" opacity="{rim_op:.2f}"/>'
+                f'<line x1="{tfr[0]:.1f}" y1="{tfr[1]:.1f}" x2="{tbr[0]:.1f}" y2="{tbr[1]:.1f}" '
+                f'stroke="{rim_col}" stroke-width="0.6" opacity="{rim_op * 0.65:.2f}"/>'
+                # Vertical corner specular edge
+                f'<line x1="{tfr[0]:.1f}" y1="{tfr[1]:.1f}" x2="{fr[0]:.1f}" y2="{fr[1]:.1f}" '
+                f'stroke="{rim_col}" stroke-width="0.5" opacity="{rim_op * 0.38:.2f}"/>'
+                f'</g>'
+            )
+
+    legend_swatches = []
+    swatch_fills = ("#1C2432", "#2563EB", "#388BFD", "#79C0FF", "#DDF4FF")
+    for i, fill in enumerate(swatch_fills):
         lx = 1094 + i * 13
-        legend_items.append(
-            f'    <rect x="{lx}" y="297" width="9" height="9" rx="2" fill="{top_c}" stroke="{stroke_c}" stroke-width="0.4"/>'
+        legend_swatches.append(
+            f'    <rect x="{lx}" y="324" width="9" height="9" rx="2" fill="{fill}" stroke="#30363D" stroke-width="0.4"/>'
         )
 
     updated = dt.date.today().isoformat()
@@ -265,39 +305,141 @@ def build_svg(days: list[dict], username: str) -> str:
 
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}" role="img" aria-labelledby="contribTitle contribDesc">
   <title id="contribTitle">Contributions — {username}</title>
-  <desc id="contribDesc">Isometric 3D GitHub contribution calendar showing {total} contributions across {active_days} active days from {start_str} to {end_str}.</desc>
+  <desc id="contribDesc">Architectural 3D isometric GitHub contribution graph showing {total} contributions across {active_days} active days from {start_str} to {end_str}.</desc>
   <defs>
     <clipPath id="gClip"><rect width="{WIDTH}" height="{HEIGHT}" rx="12" ry="12"/></clipPath>
+
     <linearGradient id="gBg" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#070B12"/>
+      <stop offset="0%" stop-color="#050810"/>
+      <stop offset="58%" stop-color="#0A101B"/>
       <stop offset="100%" stop-color="#0D1117"/>
     </linearGradient>
-    <radialGradient id="gFloorGlow" cx="50%" cy="62%" r="48%">
-      <stop offset="0%" stop-color="#1F6FEB" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="#0D1117" stop-opacity="0"/>
+
+    <radialGradient id="gHorizonLight" cx="55%" cy="56%" r="54%">
+      <stop offset="0%" stop-color="#1F6FEB" stop-opacity="0.22"/>
+      <stop offset="52%" stop-color="#0E2242" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#050810" stop-opacity="0"/>
     </radialGradient>
-    <filter id="gBlur" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="8"/>
+
+    <!-- Machined plinth tray gradients -->
+    <linearGradient id="plinthTop" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#121926"/>
+      <stop offset="100%" stop-color="#0A0F18"/>
+    </linearGradient>
+    <linearGradient id="plinthFront" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#161E2B"/>
+      <stop offset="100%" stop-color="#060A10"/>
+    </linearGradient>
+    <linearGradient id="plinthRight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0F1520"/>
+      <stop offset="100%" stop-color="#05080D"/>
+    </linearGradient>
+
+    <!-- Zero-activity dark graphite tiles -->
+    <linearGradient id="zeroTop" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#222B3B"/>
+      <stop offset="100%" stop-color="#171E2A"/>
+    </linearGradient>
+    <linearGradient id="zeroFront" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#141B26"/>
+      <stop offset="100%" stop-color="#0B0F17"/>
+    </linearGradient>
+    <linearGradient id="zeroRight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0F141E"/>
+      <stop offset="100%" stop-color="#080B11"/>
+    </linearGradient>
+
+    <!-- Active illuminated glass/cobalt tower gradients (Levels 1..4) -->
+    <linearGradient id="topL1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="frontL1" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="55%" stop-color="#1D4ED8"/>
+      <stop offset="100%" stop-color="#0E2661"/>
+    </linearGradient>
+    <linearGradient id="rightL1" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1E40AF"/>
+      <stop offset="100%" stop-color="#09183D"/>
+    </linearGradient>
+
+    <linearGradient id="topL2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#93C5FD"/>
+      <stop offset="100%" stop-color="#388BFD"/>
+    </linearGradient>
+    <linearGradient id="frontL2" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#58A6FF"/>
+      <stop offset="52%" stop-color="#1F6FEB"/>
+      <stop offset="100%" stop-color="#0D2C6E"/>
+    </linearGradient>
+    <linearGradient id="rightL2" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1A54C4"/>
+      <stop offset="100%" stop-color="#081C47"/>
+    </linearGradient>
+
+    <linearGradient id="topL3" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#CAE8FF"/>
+      <stop offset="100%" stop-color="#58A6FF"/>
+    </linearGradient>
+    <linearGradient id="frontL3" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#79C0FF"/>
+      <stop offset="48%" stop-color="#2F81F7"/>
+      <stop offset="100%" stop-color="#0F357F"/>
+    </linearGradient>
+    <linearGradient id="rightL3" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1F6FEB"/>
+      <stop offset="100%" stop-color="#092152"/>
+    </linearGradient>
+
+    <linearGradient id="topL4" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#B6E3FF"/>
+      <stop offset="100%" stop-color="#79C0FF"/>
+    </linearGradient>
+    <linearGradient id="frontL4" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#A5D6FF"/>
+      <stop offset="38%" stop-color="#388BFD"/>
+      <stop offset="100%" stop-color="#10398A"/>
+    </linearGradient>
+    <linearGradient id="rightL4" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2F81F7"/>
+      <stop offset="100%" stop-color="#0A245A"/>
+    </linearGradient>
+
+    <filter id="plinthShadow" x="-10%" y="-20%" width="120%" height="180%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+    <filter id="bounceBlur" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="9"/>
     </filter>
   </defs>
 
   <g clip-path="url(#gClip)">
     <rect width="{WIDTH}" height="{HEIGHT}" fill="url(#gBg)"/>
-    <rect width="{WIDTH}" height="{HEIGHT}" fill="url(#gFloorGlow)"/>
+    <rect width="{WIDTH}" height="{HEIGHT}" fill="url(#gHorizonLight)"/>
 
-    <!-- Subtle top metadata -->
+    <!-- Header stats strip -->
     <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif">
-      <text x="28" y="34" fill="#F0F6FC" font-size="14" font-weight="600" letter-spacing="0.2">{total:,} contributions</text>
-      <text x="155" y="34" fill="#8B949E" font-size="12">in the last year  ·  {active_days} active days</text>
+      <text x="28" y="34" fill="#F0F6FC" font-size="14.5" font-weight="600" letter-spacing="0.2">{total:,} contributions</text>
+      <text x="158" y="34" fill="#8B949E" font-size="12">in the last year  ·  {active_days} active days  ·  peak {peak_day["count"]} on {peak_day["date"]}</text>
       <text x="{WIDTH - 28}" y="34" text-anchor="end" fill="#6E7681" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">{start_str} → {end_str}</text>
     </g>
 
-    <!-- Soft ambient pool beneath taller bars -->
-    <g filter="url(#gBlur)">
-{chr(10).join(glow_svg)}
+    <!-- Soft ambient ground shadow under plinth -->
+    <polygon points="{fmt(plinth_pts)}" fill="#000000" opacity="0.65" transform="translate(0, 18)" filter="url(#plinthShadow)"/>
+
+    <!-- Machined dark anodized plinth tray -->
+    <polygon points="{fmt(plinth_front)}" fill="url(#plinthFront)"/>
+    <polygon points="{fmt(plinth_right)}" fill="url(#plinthRight)"/>
+    <polygon points="{fmt(plinth_pts)}" fill="url(#plinthTop)" stroke="#242E3F" stroke-width="0.9"/>
+
+    <!-- Soft blue bounce-light pool cast by active contribution towers -->
+    <g filter="url(#bounceBlur)">
+{chr(10).join(floor_glows)}
     </g>
 
-    <!-- Isometric 3D Contribution Matrix -->
+    <!-- 3D Isometric Contribution Matrix (painter-sorted back-to-front) -->
     <g>
 {chr(10).join(bars_svg)}
     </g>
@@ -309,10 +451,10 @@ def build_svg(days: list[dict], username: str) -> str:
 
     <!-- Footer & Legend -->
     <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" fill="#6E7681">
-      <text x="28" y="306">Updated {updated} · Live GitHub data for @{username}</text>
-      <text x="1086" y="305" text-anchor="end">Less</text>
-{chr(10).join(legend_items)}
-      <text x="1164" y="305">More</text>
+      <text x="28" y="333">Updated {updated} · Live GitHub data for @{username}</text>
+      <text x="1086" y="332" text-anchor="end">Less</text>
+{chr(10).join(legend_swatches)}
+      <text x="1164" y="332">More</text>
     </g>
   </g>
   <rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{HEIGHT - 1}" rx="12" ry="12" fill="none" stroke="#30363D" stroke-width="1"/>
@@ -321,7 +463,7 @@ def build_svg(days: list[dict], username: str) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate 3D isometric GitHub contribution SVG.")
+    parser = argparse.ArgumentParser(description="Generate architectural 3D GitHub contribution SVG.")
     parser.add_argument("--username", default=DEFAULT_USER, help="GitHub username")
     parser.add_argument("--input", default=None, help="Optional local JSON file with contribution data")
     parser.add_argument("--output", default=str(DEFAULT_OUT), help="Output SVG path")

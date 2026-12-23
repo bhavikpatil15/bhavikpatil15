@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Generate assets/contributions.svg — Contribution Observatory.
+"""Generate assets/contributions.svg — THE CONTRIBUTION PLANET.
 
-A cinematic, architectural 3D isometric contribution landscape floating in deep space.
-Uses ONLY real GitHub contribution data. Data sources (in priority order):
-  1. --input <file>  (local JSON file)
-  2. GitHub GraphQL API (when GITHUB_TOKEN or GH_TOKEN is present)
-  3. Public endpoint: https://github-contributions-api.jogruber.de/v4/<user>?y=last
+A mathematically generated 3D spherical planet mapping real GitHub contribution
+history onto a Fibonacci sphere with radial extruded towers, directional lighting,
+Fresnel atmospheric rim glow, true orbital occlusion, verified repository-level
+project landmarks, and subtle SMIL animations.
 
-Zero third-party dependencies required (pure Python 3 standard library).
+Pure Python 3 standard library — zero external dependencies.
 """
 
 from __future__ import annotations
@@ -27,7 +26,20 @@ DEFAULT_OUT = ROOT / "assets" / "contributions.svg"
 DEFAULT_USER = "bhavikpatil15"
 
 WIDTH = 1800
-HEIGHT = 720
+HEIGHT = 900
+PLANET_CX = 900.0
+PLANET_CY = 428.0
+PLANET_R = 268.0
+
+# Fixed project landmark definitions (lat_deg, lon_deg on front hemisphere)
+LANDMARKS = [
+    {"idx": "01", "name": "PORTFOLIO", "repo": "portfolio", "side": "left", "slot_y": 245, "lat": 32, "lon": -38, "featured": True},
+    {"idx": "02", "name": "ROCKET LANDING PPO", "repo": "rocket-landing-ppo", "side": "left", "slot_y": 415, "lat": 4, "lon": -52, "featured": False},
+    {"idx": "03", "name": "VEGA OS", "repo": "Vega-OS", "side": "left", "slot_y": 585, "lat": -26, "lon": -34, "featured": False},
+    {"idx": "04", "name": "CHESS ENGINE", "repo": "Chess-engine", "side": "right", "slot_y": 245, "lat": 30, "lon": 36, "featured": False},
+    {"idx": "05", "name": "NEAR EARTH OBJECT TRACKER", "repo": "Near-earth-object-tracker", "side": "right", "slot_y": 415, "lat": 2, "lon": 54, "featured": False},
+    {"idx": "06", "name": "GRIEVEASE", "repo": "Complaint-management", "side": "right", "slot_y": 585, "lat": -28, "lon": 32, "featured": False},
+]
 
 
 def fetch_from_graphql(username: str, token: str) -> list[dict]:
@@ -36,7 +48,6 @@ def fetch_from_graphql(username: str, token: str) -> list[dict]:
       user(login: $login) {
         contributionsCollection {
           contributionCalendar {
-            totalContributions
             weeks {
               contributionDays {
                 date
@@ -56,14 +67,13 @@ def fetch_from_graphql(username: str, token: str) -> list[dict]:
         headers={
             "Authorization": f"bearer {token}",
             "Content-Type": "application/json",
-            "User-Agent": "bhavikpatil15-observatory-generator",
+            "User-Agent": "bhavikpatil15-planet-generator",
         },
     )
     with urllib.request.urlopen(req, timeout=20) as resp:
         body = json.loads(resp.read().decode("utf-8"))
     if "errors" in body:
         raise RuntimeError(f"GraphQL error: {body['errors']}")
-    weeks = body["data"]["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]
     level_map = {
         "NONE": 0,
         "FIRST_QUARTILE": 1,
@@ -72,7 +82,7 @@ def fetch_from_graphql(username: str, token: str) -> list[dict]:
         "FOURTH_QUARTILE": 4,
     }
     days: list[dict] = []
-    for w in weeks:
+    for w in body["data"]["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]:
         for d in w["contributionDays"]:
             days.append(
                 {
@@ -86,13 +96,35 @@ def fetch_from_graphql(username: str, token: str) -> list[dict]:
 
 def fetch_from_public_api(username: str) -> list[dict]:
     url = f"https://github-contributions-api.jogruber.de/v4/{username}?y=last"
-    req = urllib.request.Request(url, headers={"User-Agent": "bhavikpatil15-observatory-generator"})
+    req = urllib.request.Request(url, headers={"User-Agent": "bhavikpatil15-planet-generator"})
     with urllib.request.urlopen(req, timeout=20) as resp:
         body = json.loads(resp.read().decode("utf-8"))
     return [
         {"date": d["date"], "count": int(d["count"]), "level": int(d.get("level", 0))}
         for d in body.get("contributions", [])
     ]
+
+
+def fetch_repo_commits(username: str, repo: str, token: str | None) -> int | None:
+    url = f"https://api.github.com/repos/{username}/{repo}/commits?per_page=100"
+    headers = {"User-Agent": "bhavikpatil15-planet-generator"}
+    if token:
+        headers["Authorization"] = f"bearer {token}"
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            commits = json.loads(resp.read().decode("utf-8"))
+        if not isinstance(commits, list):
+            return None
+        by_user = sum(
+            1
+            for c in commits
+            if ((c.get("author") or {}).get("login") or "").lower() == username.lower()
+            or "bhavik" in ((c.get("commit") or {}).get("author") or {}).get("name", "").lower()
+        )
+        return by_user
+    except Exception:
+        return None
 
 
 def load_contributions(username: str, input_path: str | None) -> list[dict]:
@@ -112,646 +144,556 @@ def load_contributions(username: str, input_path: str | None) -> list[dict]:
             if days:
                 return days
         except Exception as exc:
-            print(f"[warn] GraphQL fetch failed, falling back to public API: {exc}", file=sys.stderr)
-
+            print(f"[warn] GraphQL failed, using public API: {exc}", file=sys.stderr)
     return fetch_from_public_api(username)
 
 
-def build_starfield(seed: int = 2026, count: int = 105) -> str:
+def load_repo_stats(username: str, stats_path: str | None) -> dict[str, int]:
+    if stats_path and Path(stats_path).exists():
+        return json.loads(Path(stats_path).read_text(encoding="utf-8"))
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    result: dict[str, int] = {}
+    for lm in LANDMARKS:
+        cnt = fetch_repo_commits(username, lm["repo"], token)
+        if cnt is not None:
+            result[lm["repo"]] = cnt
+    return result
+
+
+def compute_longest_streak(days: list[dict]) -> int:
+    best = 0
+    cur = 0
+    for d in sorted(days, key=lambda x: x["date"]):
+        if d["count"] > 0:
+            cur += 1
+            best = max(best, cur)
+        else:
+            cur = 0
+    return best
+
+
+# --- 3D Vector Math ---
+def v_norm(v: tuple[float, float, float]) -> tuple[float, float, float]:
+    l = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) or 1.0
+    return (v[0] / l, v[1] / l, v[2] / l)
+
+
+def v_dot(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def v_cross(a: tuple[float, float, float], b: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+
+def rotate_point(x: float, y: float, z: float, yaw_deg: float, pitch_deg: float, tilt_deg: float) -> tuple[float, float, float]:
+    # Yaw around Y
+    ry = math.radians(yaw_deg)
+    x1 = x * math.cos(ry) + z * math.sin(ry)
+    z1 = -x * math.sin(ry) + z * math.cos(ry)
+    y1 = y
+    # Pitch around X
+    rx = math.radians(pitch_deg)
+    y2 = y1 * math.cos(rx) - z1 * math.sin(rx)
+    z2 = y1 * math.sin(rx) + z1 * math.cos(rx)
+    x2 = x1
+    # Axial tilt around Z (18 deg)
+    rz = math.radians(tilt_deg)
+    x3 = x2 * math.cos(rz) - y2 * math.sin(rz)
+    y3 = x2 * math.sin(rz) + y2 * math.cos(rz)
+    return (x3, y3, z2)
+
+
+def project_3d(v: tuple[float, float, float]) -> tuple[float, float]:
+    return (PLANET_CX + v[0], PLANET_CY - v[1])
+
+
+def hex_rgb(h: str) -> tuple[int, int, int]:
+    h = h.lstrip("#")
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+
+def mix_hex(c1: str, c2: str, t: float) -> str:
+    t = max(0.0, min(1.0, t))
+    r1, g1, b1 = hex_rgb(c1)
+    r2, g2, b2 = hex_rgb(c2)
+    return f"#{int(r1 + (r2 - r1) * t):02x}{int(g1 + (g2 - g1) * t):02x}{int(b1 + (b2 - b1) * t):02x}"
+
+
+def build_starfield(seed: int = 77, count: int = 125) -> str:
     rng = random.Random(seed)
-    tints = ["#E2FAFF", "#E2FAFF", "#F0F6FC", "#C2F5FF", "#8FB8E8"]
-    nodes: list[str] = []
+    tints = ["#F0F6FC", "#F0F6FC", "#D5F5FF", "#A5D6FF", "#73D7FF"]
+    out: list[str] = []
     for i in range(count):
-        x = rng.uniform(24, WIDTH - 24)
-        y = rng.uniform(20, HEIGHT - 20)
-        # Keep the statistics header clean and readable
-        if x < 920 and y < 160 and rng.random() < 0.72:
+        x = rng.uniform(18, WIDTH - 18)
+        y = rng.uniform(18, HEIGHT - 18)
+        # Keep behind planet disk clear
+        dx, dy = x - PLANET_CX, y - PLANET_CY
+        if dx * dx + dy * dy < (PLANET_R + 36) ** 2:
             continue
-        r = rng.choices([0.65, 1.0, 1.4, 1.85], weights=[58, 26, 12, 4])[0]
-        op = rng.uniform(0.18, 0.72)
-        color = rng.choice(tints)
+        r = rng.choices([0.6, 0.95, 1.35, 1.75], weights=[58, 26, 12, 4])[0]
+        op = rng.uniform(0.18, 0.78)
+        c = rng.choice(tints)
         if i % 8 == 0:
             dur = rng.uniform(4.8, 9.2)
             begin = rng.uniform(0.0, 5.5)
-            lo = max(0.08, op * 0.3)
-            hi = min(0.95, op * 1.25)
-            nodes.append(
-                f'    <circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.2f}" fill="{color}" opacity="{op:.2f}">'
-                f'<animate attributeName="opacity" values="{op:.2f};{hi:.2f};{lo:.2f};{op:.2f}" '
+            out.append(
+                f'    <circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.2f}" fill="{c}" opacity="{op:.2f}">'
+                f'<animate attributeName="opacity" values="{op:.2f};{min(0.95, op*1.3):.2f};{max(0.08, op*0.3):.2f};{op:.2f}" '
                 f'dur="{dur:.1f}s" begin="{begin:.1f}s" repeatCount="indefinite"/></circle>'
             )
         else:
-            nodes.append(f'    <circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.2f}" fill="{color}" opacity="{op:.2f}"/>')
-    return "\n".join(nodes)
+            out.append(f'    <circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.2f}" fill="{c}" opacity="{op:.2f}"/>')
+    return "\n".join(out)
 
 
-def build_ellipse_path(cx: float, cy: float, rx: float, ry: float, rot_deg: float, start_deg: float, end_deg: float, steps: int = 120) -> str:
-    rot = math.radians(rot_deg)
-    cos_r, sin_r = math.cos(rot), math.sin(rot)
+def lat_lon_vec(lat_deg: float, lon_deg: float) -> tuple[float, float, float]:
+    la = math.radians(lat_deg)
+    lo = math.radians(lon_deg)
+    return (math.cos(la) * math.sin(lo), math.sin(la), math.cos(la) * math.cos(lo))
+
+
+def build_grid_arcs(yaw: float, pitch: float, tilt: float) -> str:
+    arcs: list[str] = []
+    # Latitude parallels
+    for lat in (-60, -30, 0, 30, 60):
+        pts: list[str] = []
+        for lon_i in range(-180, 181, 6):
+            vx, vy, vz = lat_lon_vec(lat, lon_i)
+            rx, ry, rz = rotate_point(vx, vy, vz, yaw, pitch, tilt)
+            if rz > 0.0:
+                px, py = project_3d((rx * PLANET_R, ry * PLANET_R, rz * PLANET_R))
+                pts.append(f"{px:.1f},{py:.1f}")
+            elif len(pts) >= 2:
+                arcs.append(f'    <polyline points="{" ".join(pts)}" fill="none" stroke="#399BFF" stroke-width="0.6" opacity="0.16"/>')
+                pts = []
+            else:
+                pts = []
+        if len(pts) >= 2:
+            arcs.append(f'    <polyline points="{" ".join(pts)}" fill="none" stroke="#399BFF" stroke-width="0.6" opacity="0.16"/>')
+    # Longitude meridians
+    for lon in range(-150, 181, 30):
+        pts = []
+        for lat_i in range(-84, 85, 6):
+            vx, vy, vz = lat_lon_vec(lat_i, lon)
+            rx, ry, rz = rotate_point(vx, vy, vz, yaw, pitch, tilt)
+            if rz > 0.0:
+                px, py = project_3d((rx * PLANET_R, ry * PLANET_R, rz * PLANET_R))
+                pts.append(f"{px:.1f},{py:.1f}")
+            elif len(pts) >= 2:
+                arcs.append(f'    <polyline points="{" ".join(pts)}" fill="none" stroke="#399BFF" stroke-width="0.6" opacity="0.14"/>')
+                pts = []
+            else:
+                pts = []
+        if len(pts) >= 2:
+            arcs.append(f'    <polyline points="{" ".join(pts)}" fill="none" stroke="#399BFF" stroke-width="0.6" opacity="0.14"/>')
+    return "\n".join(arcs)
+
+
+def build_orbit_arc(rx: float, ry: float, tilt_deg: float, start_deg: float, end_deg: float, steps: int = 90) -> str:
+    tr = math.radians(tilt_deg)
+    ct, st = math.cos(tr), math.sin(tr)
     pts = []
     for i in range(steps + 1):
         t = math.radians(start_deg + (end_deg - start_deg) * (i / steps))
-        ex = rx * math.cos(t)
-        ey = ry * math.sin(t)
-        px = cx + ex * cos_r - ey * sin_r
-        py = cy + ex * sin_r + ey * cos_r
+        ex, ey = rx * math.cos(t), ry * math.sin(t)
+        px = PLANET_CX + ex * ct - ey * st
+        py = PLANET_CY + ex * st + ey * ct
         pts.append(f"{'M' if i == 0 else 'L'} {px:.1f} {py:.1f}")
     return " ".join(pts)
 
 
-def fmt_pts(pts: tuple[tuple[float, float], ...]) -> str:
-    return " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
-
-
-def draw_prism(
-    bl: tuple[float, float],
-    br: tuple[float, float],
-    fr: tuple[float, float],
-    fl: tuple[float, float],
-    z_bot: float,
-    z_top: float,
-    front_fill: str,
-    right_fill: str,
-    top_fill: str,
-    edge_stroke: str = "",
-    edge_width: float = 0.0,
-    edge_opacity: float = 1.0,
-    top_stroke: str = "",
-    top_stroke_width: float = 0.0,
-) -> str:
-    b_bl = (bl[0], bl[1] - z_bot)
-    b_br = (br[0], br[1] - z_bot)
-    b_fr = (fr[0], fr[1] - z_bot)
-    b_fl = (fl[0], fl[1] - z_bot)
-
-    t_bl = (bl[0], bl[1] - z_top)
-    t_br = (br[0], br[1] - z_top)
-    t_fr = (fr[0], fr[1] - z_top)
-    t_fl = (fl[0], fl[1] - z_top)
-
-    ts_attr = f' stroke="{top_stroke}" stroke-width="{top_stroke_width:.2f}"' if top_stroke else ""
-    parts = [
-        f'<polygon points="{fmt_pts((t_fl, t_fr, b_fr, b_fl))}" fill="{front_fill}"/>',
-        f'<polygon points="{fmt_pts((t_fr, t_br, b_br, b_fr))}" fill="{right_fill}"/>',
-        f'<polygon points="{fmt_pts((t_bl, t_br, t_fr, t_fl))}" fill="{top_fill}"{ts_attr}/>',
-    ]
-    if edge_stroke and edge_width > 0:
-        parts.append(
-            f'<line x1="{t_fl[0]:.1f}" y1="{t_fl[1]:.1f}" x2="{t_fr[0]:.1f}" y2="{t_fr[1]:.1f}" '
-            f'stroke="{edge_stroke}" stroke-width="{edge_width:.2f}" opacity="{edge_opacity:.2f}"/>'
-            f'<line x1="{t_fr[0]:.1f}" y1="{t_fr[1]:.1f}" x2="{t_br[0]:.1f}" y2="{t_br[1]:.1f}" '
-            f'stroke="{edge_stroke}" stroke-width="{edge_width * 0.72:.2f}" opacity="{edge_opacity * 0.78:.2f}"/>'
-            f'<line x1="{t_fr[0]:.1f}" y1="{t_fr[1]:.1f}" x2="{b_fr[0]:.1f}" y2="{b_fr[1]:.1f}" '
-            f'stroke="{edge_stroke}" stroke-width="{edge_width * 0.58:.2f}" opacity="{edge_opacity * 0.55:.2f}"/>'
-        )
-    return "".join(parts)
-
-
-def build_svg(days: list[dict], username: str) -> str:
+def build_svg(days: list[dict], repo_stats: dict[str, int], username: str) -> str:
     if not days:
         raise ValueError("Contribution dataset is empty")
 
-    rng = random.Random(42)
+    rng = random.Random(99)
     days = sorted(days, key=lambda d: d["date"])
     total = sum(d["count"] for d in days)
     active_days = sum(1 for d in days if d["count"] > 0)
+    longest_streak = compute_longest_streak(days)
     peak_day = max(days, key=lambda d: d["count"])
     max_count = max(peak_day["count"], 1)
 
-    first_dt = dt.date.fromisoformat(days[0]["date"])
-    leading_pad = (first_dt.weekday() + 1) % 7
-    grid_cells: list[tuple[int, int, dict]] = []
-    for idx, d in enumerate(days):
-        slot = idx + leading_pad
-        grid_cells.append((slot // 7, slot % 7, d))
+    yaw_deg, pitch_deg, tilt_deg = 48.0, -34.0, -17.5
+    light_dir = v_norm((-0.52, 0.44, 0.73))
+    cam_dir = (0.0, 0.0, 1.0)
 
-    num_cols = max(c for c, _, _ in grid_cells) + 1
-    num_rows = 7
+    # Map every real calendar day onto a Fibonacci sphere (N = len(days))
+    n_days = len(days)
+    golden_angle = math.pi * (3.0 - math.sqrt(5.0))
 
-    # Elevated Monument Valley-inspired isometric platform occupying ~90% width
-    col_x, col_y = 26.8, -1.65
-    row_x, row_y = -17.5, 22.8
-
-    def base_pt(c: int, r: int) -> tuple[float, float]:
-        return c * col_x + r * row_x, c * col_y + r * row_y
-
-    corners_raw = [base_pt(c, r) for c in (0, num_cols - 1) for r in (0, num_rows - 1)]
-    min_x = min(p[0] for p in corners_raw)
-    max_x = max(p[0] for p in corners_raw)
-    min_y = min(p[1] for p in corners_raw)
-    max_y = max(p[1] for p in corners_raw)
-
-    offset_x = WIDTH / 2.0 - (min_x + max_x) / 2.0
-    offset_y = 456.0 - (min_y + max_y) / 2.0
-
-    def tile_quad(cx: float, cy: float, scale: float) -> tuple[tuple[float, float], ...]:
-        vx, vy = col_x * scale, col_y * scale
-        rx, ry = row_x * scale, row_y * scale
-        bl = (cx - vx - rx, cy - vy - ry)
-        br = (cx + vx - rx, cy + vy - ry)
-        fr = (cx + vx + rx, cy + vy + ry)
-        fl = (cx - vx + rx, cy - vy + ry)
-        return bl, br, fr, fl
-
-    # Floating layered architectural foundation
-    def slab_corners(pad_c: float, pad_r: float, y_drop: float) -> tuple[tuple[float, float], ...]:
-        pts = [
-            base_pt(-pad_c, -pad_r),
-            base_pt(num_cols - 1 + pad_c, -pad_r),
-            base_pt(num_cols - 1 + pad_c, num_rows - 1 + pad_r),
-            base_pt(-pad_c, num_rows - 1 + pad_r),
-        ]
-        return tuple((offset_x + x, offset_y + y + y_drop) for x, y in pts)
-
-    deck_top = slab_corners(0.75, 0.72, 4.0)
-    deck_mid = slab_corners(1.05, 0.96, 22.0)
-    deck_sub = slab_corners(1.32, 1.18, 42.0)
-
-    def side_faces(top_q: tuple[tuple[float, float], ...], depth: float, front_fill: str, right_fill: str) -> str:
-        front = (top_q[3], top_q[2], (top_q[2][0], top_q[2][1] + depth), (top_q[3][0], top_q[3][1] + depth))
-        right = (top_q[2], top_q[1], (top_q[1][0], top_q[1][1] + depth), (top_q[2][0], top_q[2][1] + depth))
-        return f'<polygon points="{fmt_pts(front)}" fill="{front_fill}"/><polygon points="{fmt_pts(right)}" fill="{right_fill}"/>'
-
-    # Fine architectural grid lines etched cleanly on top deck
-    grid_lines: list[str] = []
-    for c in range(0, num_cols + 1, 4):
-        p1 = base_pt(c - 0.5, -0.5)
-        p2 = base_pt(c - 0.5, num_rows - 0.5)
-        grid_lines.append(
-            f'    <line x1="{offset_x + p1[0]:.1f}" y1="{offset_y + p1[1] + 3:.1f}" '
-            f'x2="{offset_x + p2[0]:.1f}" y2="{offset_y + p2[1] + 3:.1f}"/>'
-        )
-    for r in range(0, num_rows + 1):
-        p1 = base_pt(-0.5, r - 0.5)
-        p2 = base_pt(num_cols - 0.5, r - 0.5)
-        grid_lines.append(
-            f'    <line x1="{offset_x + p1[0]:.1f}" y1="{offset_y + p1[1] + 3:.1f}" '
-            f'x2="{offset_x + p2[0]:.1f}" y2="{offset_y + p2[1] + 3:.1f}"/>'
-        )
-
-    # Month labels cleanly aligned beneath the floating deck edge
-    month_labels: list[str] = []
-    seen_months: set[tuple[int, int]] = set()
-    for col, row, d in grid_cells:
-        if row != num_rows - 1:
+    # Ensure active days cluster noticeably across the visible hemisphere while preserving deterministic mapping
+    cells = []
+    for i, d in enumerate(days):
+        # y spans from +0.86 to -0.86 (keeping poles graceful)
+        y = 0.86 - (i / max(n_days - 1, 1)) * 1.72
+        rad = math.sqrt(max(0.0, 1.0 - y * y))
+        theta = golden_angle * i
+        ux = math.cos(theta) * rad
+        uz = math.sin(theta) * rad
+        n_rot = v_norm(rotate_point(ux, y, uz, yaw_deg, pitch_deg, tilt_deg))
+        if n_rot[2] <= -0.05:
             continue
-        parsed = dt.date.fromisoformat(d["date"])
-        key = (parsed.year, parsed.month)
-        if key not in seen_months and parsed.day <= 14:
-            seen_months.add(key)
-            bx, by = base_pt(col, row)
-            px = offset_x + bx - 6
-            py = offset_y + by + 74
-            month_labels.append(
-                f'    <text x="{px:.1f}" y="{py:.1f}" text-anchor="middle" fill="#6E7E96" '
-                f'font-size="11.5" font-weight="500" letter-spacing="1.6">{parsed.strftime("%b").upper()}</text>'
-            )
+        cells.append((n_rot, d))
 
-    # Strict back-to-front painter's sort by screen Y, then X
-    grid_cells.sort(key=lambda item: (base_pt(item[0], item[1])[1], base_pt(item[0], item[1])[0]))
+    # Strict back-to-front depth sort (ascending z)
+    cells.sort(key=lambda item: item[0][2])
 
-    floor_glows: list[str] = []
-    towers_svg: list[str] = []
-    peak_beam_svg = ""
+    tile_svg: list[str] = []
+    peak_beacon_svg = ""
+    peak_anchor: tuple[float, float] | None = None
 
-    for col, row, d in grid_cells:
+    for n_vec, d in cells:
         count = d["count"]
         level = d["level"]
         if count > 0 and level == 0:
             ratio = count / max_count
             level = 1 if ratio < 0.25 else (2 if ratio < 0.5 else (3 if ratio < 0.78 else 4))
 
-        bx, by = base_pt(col, row)
-        cx, cy = offset_x + bx, offset_y + by
+        # Local tangent frame on the sphere surface
+        ref = (0.0, 1.0, 0.0) if abs(n_vec[1]) < 0.85 else (1.0, 0.0, 0.0)
+        t1 = v_norm(v_cross(ref, n_vec))
+        t2 = v_norm(v_cross(n_vec, t1))
+
+        # Base lighting & atmospheric Fresnel rim
+        ndotl = max(0.0, v_dot(n_vec, light_dir))
+        fresnel = max(0.0, 1.0 - max(0.0, n_vec[2])) ** 2.6
+
+        half_s = 15.0 if count == 0 else 11.4
+        base_r = PLANET_R
+        corners_local = [(-half_s, -half_s), (half_s, -half_s), (half_s, half_s), (-half_s, half_s)]
+
+        def world_pt(u: float, v: float, r_len: float) -> tuple[float, float, float]:
+            return (
+                n_vec[0] * r_len + t1[0] * u + t2[0] * v,
+                n_vec[1] * r_len + t1[1] * u + t2[1] * v,
+                n_vec[2] * r_len + t1[2] * u + t2[2] * v,
+            )
+
+        base_3d = [world_pt(u, v, base_r) for u, v in corners_local]
+        base_2d = [project_3d(p) for p in base_3d]
         title = f"{d['date']}: {count} contribution{'s' if count != 1 else ''}"
 
         if count <= 0:
-            bl, br, fr, fl = tile_quad(cx, cy, 0.425)
-            prism = draw_prism(
-                bl, br, fr, fl, 0, 7.5,
-                front_fill="url(#zeroFront)",
-                right_fill="url(#zeroRight)",
-                top_fill="url(#zeroTop)",
-                top_stroke="#263347",
-                top_stroke_width=0.55,
+            # Dark machined graphite surface facet with directional light & cyan rim hint
+            base_col = mix_hex("#080F1C", "#1A2C47", 0.22 + 0.65 * ndotl)
+            rim_col = mix_hex(base_col, "#73D7FF", fresnel * 0.42)
+            pts_str = " ".join(f"{x:.1f},{y:.1f}" for x, y in base_2d)
+            tile_svg.append(
+                f'    <polygon points="{pts_str}" fill="{rim_col}" stroke="#1E3557" stroke-width="0.5" opacity="0.86"><title>{title}</title></polygon>'
             )
-            towers_svg.append(f'    <g><title>{title}</title>{prism}</g>')
             continue
 
-        # Balanced square-root height curve
-        norm = math.sqrt(count / max_count)
-        h_total = 42.0 + norm * 172.0
+        # Extruded crystalline tower shooting radially outward along surface normal
+        norm_h = math.sqrt(count / max_count)
+        height = 18.0 + norm_h * 92.0
+        top_3d = [world_pt(u * 0.84, v * 0.84, base_r + height) for u, v in corners_local]
+        top_2d = [project_3d(p) for p in top_3d]
 
-        # Subtle bounce-light pool cast onto foundation
-        glow_op = {1: 0.22, 2: 0.34, 3: 0.46, 4: 0.64}[level]
-        glow_rx = 24 + level * 8
-        glow_ry = 11 + level * 3.5
-        floor_glows.append(
-            f'    <ellipse cx="{cx:.1f}" cy="{cy + 4:.1f}" rx="{glow_rx}" ry="{glow_ry:.1f}" '
-            f'fill="#3898FF" opacity="{glow_op:.2f}"/>'
-        )
+        palette = {
+            1: ("#123C83", "#2563EB", "#399BFF"),
+            2: ("#1D4ED8", "#399BFF", "#73D7FF"),
+            3: ("#2563EB", "#58B4FF", "#C2F5FF"),
+            4: ("#399BFF", "#73D7FF", "#E6FAFF"),
+        }[level]
 
-        # Tier 0: Recessed metallic collar plinth
-        p_bl, p_br, p_fr, p_fl = tile_quad(cx, cy, 0.445)
-        collar_h = 8.5
-        collar = draw_prism(
-            p_bl, p_br, p_fr, p_fl, 0, collar_h,
-            front_fill="#182336",
-            right_fill="#0F1726",
-            top_fill="#22324A",
-            edge_stroke="#67CDFF",
-            edge_width=0.55,
-            edge_opacity=0.42,
-        )
+        dark_c, mid_c, bright_c = palette
 
-        # Tier 1: Primary translucent blue glass tower body
-        body_scale = 0.365
-        b_bl, b_br, b_fr, b_fl = tile_quad(cx, cy, body_scale)
-        main_top = h_total if level < 3 else h_total * 0.78
-        edge_c = {1: "#3898FF", 2: "#67CDFF", 3: "#C2F5FF", 4: "#E2FAFF"}[level]
-        edge_o = {1: 0.55, 2: 0.68, 3: 0.85, 4: 0.96}[level]
-        body = draw_prism(
-            b_bl, b_br, b_fr, b_fl, collar_h, main_top,
-            front_fill=f"url(#frontL{level})",
-            right_fill=f"url(#rightL{level})",
-            top_fill=f"url(#topL{level})",
-            edge_stroke=edge_c,
-            edge_width=1.05,
-            edge_opacity=edge_o,
-        )
+        # Draw only visible extruded side faces (normal facing camera)
+        faces_svg = []
+        for idx in range(4):
+            nxt = (idx + 1) % 4
+            b0, b1 = base_3d[idx], base_3d[nxt]
+            t1_p, t0_p = top_3d[nxt], top_3d[idx]
+            edge1 = (b1[0] - b0[0], b1[1] - b0[1], b1[2] - b0[2])
+            edge2 = (t0_p[0] - b0[0], t0_p[1] - b0[1], t0_p[2] - b0[2])
+            fn = v_norm(v_cross(edge1, edge2))
+            if v_dot(fn, cam_dir) < -0.02:
+                continue
+            f_light = max(0.0, v_dot(fn, light_dir))
+            f_col = mix_hex(dark_c, mid_c, 0.25 + 0.75 * f_light)
+            p_str = " ".join(
+                f"{p[0]:.1f},{p[1]:.1f}" for p in (base_2d[idx], base_2d[nxt], top_2d[nxt], top_2d[idx])
+            )
+            faces_svg.append(f'<polygon points="{p_str}" fill="{f_col}" stroke="{bright_c}" stroke-width="0.35" stroke-opacity="0.45"/>')
 
-        # Subtle architectural floor mullion bands on taller glass towers
-        mullions = ""
-        if main_top - collar_h > 36:
-            step = 18.0
-            z = collar_h + step
-            lines = []
-            while z < main_top - 8:
-                f_l = (b_fl[0], b_fl[1] - z)
-                f_r = (b_fr[0], b_fr[1] - z)
-                b_r = (b_br[0], b_br[1] - z)
-                lines.append(
-                    f'<polyline points="{f_l[0]:.1f},{f_l[1]:.1f} {f_r[0]:.1f},{f_r[1]:.1f} {b_r[0]:.1f},{b_r[1]:.1f}" '
-                    f'fill="none" stroke="#E2FAFF" stroke-width="0.55" opacity="0.22"/>'
-                )
-                z += step
-            mullions = "".join(lines)
-
-        # Tier 2: Stepped crystalline crown for high/peak towers
-        crown = ""
-        if level >= 3:
-            c_bl, c_br, c_fr, c_fl = tile_quad(cx, cy, 0.255)
-            crown = draw_prism(
-                c_bl, c_br, c_fr, c_fl, main_top, h_total,
-                front_fill=f"url(#frontL{min(4, level + 1)})" if level == 3 else "url(#frontPeak)",
-                right_fill=f"url(#rightL{level})",
-                top_fill="url(#topPeak)",
-                edge_stroke="#E2FAFF",
-                edge_width=1.0,
-                edge_opacity=0.92,
+        # Illuminated crystalline cap
+        cap_col = mix_hex(mid_c, bright_c, 0.48 + 0.52 * ndotl)
+        cap_str = " ".join(f"{x:.1f},{y:.1f}" for x, y in top_2d)
+        breath = ""
+        if level >= 2:
+            dur = rng.uniform(4.8, 8.6)
+            beg = rng.uniform(0.0, 4.5)
+            breath = (
+                f'<polygon points="{cap_str}" fill="#E6FAFF" opacity="0.16">'
+                f'<animate attributeName="opacity" values="0.06;0.34;0.06" dur="{dur:.1f}s" begin="{beg:.1f}s" repeatCount="indefinite"/></polygon>'
             )
 
-        # Subtle desynchronized breathing illumination overlay
-        breath_dur = rng.uniform(4.8, 8.6)
-        breath_begin = rng.uniform(0.0, 4.5)
-        breath_lo = 0.05
-        breath_hi = 0.22 if level < 4 else 0.36
-        cap_bl, cap_br, cap_fr, cap_fl = tile_quad(cx, cy, 0.255 if level >= 3 else body_scale)
-        cap_pts = tuple((p[0], p[1] - h_total) for p in (cap_bl, cap_br, cap_fr, cap_fl))
-        breath_overlay = (
-            f'<polygon points="{fmt_pts(cap_pts)}" fill="#E2FAFF" opacity="0.14">'
-            f'<animate attributeName="opacity" values="{breath_lo:.2f};{breath_hi:.2f};{breath_lo:.2f}" '
-            f'dur="{breath_dur:.1f}s" begin="{breath_begin:.1f}s" repeatCount="indefinite"/></polygon>'
+        tile_svg.append(
+            f'    <g><title>{title}</title>{"".join(faces_svg)}'
+            f'<polygon points="{cap_str}" fill="{cap_col}" stroke="#E6FAFF" stroke-width="0.6" stroke-opacity="0.82"/>'
+            f'{breath}</g>'
         )
 
-        # Spectacular zenith vertical light beam on the single highest peak day
         if d["date"] == peak_day["date"]:
-            top_y = cy - h_total
-            peak_beam_svg = f"""
-    <!-- Peak Contribution Zenith Light Beam -->
+            # Delicate beacon shooting radially outward from peak skyscraper
+            tip_3d = world_pt(0, 0, base_r + height + 108)
+            base_tip_3d = world_pt(0, 0, base_r + height)
+            p_start = project_3d(base_tip_3d)
+            p_end = project_3d(tip_3d)
+            peak_anchor = p_start
+            peak_beacon_svg = f"""
+    <!-- Peak Contribution Radial Zenith Beacon -->
     <g>
-      <rect x="{cx - 9:.1f}" y="{top_y - 240:.1f}" width="18" height="240" fill="url(#peakBeamSoft)" opacity="0.58">
-        <animate attributeName="opacity" values="0.42;0.74;0.42" dur="6.2s" repeatCount="indefinite"/>
-      </rect>
-      <rect x="{cx - 2.2:.1f}" y="{top_y - 265:.1f}" width="4.4" height="265" fill="url(#peakBeamCore)" opacity="0.92">
-        <animate attributeName="opacity" values="0.72;1.0;0.72" dur="6.2s" repeatCount="indefinite"/>
-      </rect>
-      <ellipse cx="{cx:.1f}" cy="{top_y:.1f}" rx="18" ry="8" fill="#C2F5FF" opacity="0.45" filter="url(#softBloom)"/>
-      <circle cx="{cx:.1f}" cy="{top_y - 1:.1f}" r="3.4" fill="#FFFFFF"/>
+      <line x1="{p_start[0]:.1f}" y1="{p_start[1]:.1f}" x2="{p_end[0]:.1f}" y2="{p_end[1]:.1f}" stroke="#73D7FF" stroke-width="6" stroke-linecap="round" opacity="0.26" filter="url(#softGlow)">
+        <animate attributeName="opacity" values="0.18;0.38;0.18" dur="5.2s" repeatCount="indefinite"/>
+      </line>
+      <line x1="{p_start[0]:.1f}" y1="{p_start[1]:.1f}" x2="{p_end[0]:.1f}" y2="{p_end[1]:.1f}" stroke="#D5F5FF" stroke-width="1.6" stroke-linecap="round" opacity="0.92">
+        <animate attributeName="opacity" values="0.68;1;0.68" dur="5.2s" repeatCount="indefinite"/>
+      </line>
+      <circle cx="{p_start[0]:.1f}" cy="{p_start[1]:.1f}" r="4" fill="#FFFFFF"/>
     </g>"""
 
-        towers_svg.append(
-            f'    <g><title>{title}</title>{collar}{body}{mullions}{crown}{breath_overlay}</g>'
-        )
+    # Project Landmarks with clean technical elbow connectors & real verified commit counts
+    annotations_svg: list[str] = []
+    for lm in LANDMARKS:
+        vx, vy, vz = lat_lon_vec(lm["lat"], lm["lon"])
+        # Anchor directly on planet surface using same axial tilt
+        rx, ry, rz = rotate_point(vx, vy, vz, 0.0, 14.0, tilt_deg)
+        if rz <= 0.05:
+            continue
+        ax, ay = project_3d((rx * PLANET_R, ry * PLANET_R, rz * PLANET_R))
+        commits = repo_stats.get(lm["repo"], 0)
+        commit_txt = f"{commits} commit{'s' if commits != 1 else ''}" if commits > 0 else "Active repo"
+        is_feat = lm["featured"]
+        sy = lm["slot_y"]
 
-    # Orbiting telemetry satellite elliptical path wrapping gently around the landscape
-    orbit_back = build_ellipse_path(900, 398, 760, 148, -6.5, 185, 355)
-    orbit_front = build_ellipse_path(900, 398, 760, 148, -6.5, 5, 175)
-    orbit_full = build_ellipse_path(900, 398, 760, 148, -6.5, 0, 360, steps=160) + " Z"
+        if lm["side"] == "left":
+            lx = 112
+            elbow_x = 468
+            tx_anchor = "start"
+            line_end_x = 348
+        else:
+            lx = 1688
+            elbow_x = 1332
+            tx_anchor = "end"
+            line_end_x = 1452
 
-    stars_svg = build_starfield(seed=2026, count=105)
+        stroke_c = "#73D7FF" if is_feat else "#399BFF"
+        name_c = "#F0F6FC" if is_feat else "#C9D1D9"
+        accent_op = "0.85" if is_feat else "0.48"
+        dot_r = "4.8" if is_feat else "3.4"
+
+        annotations_svg.append(f"""
+    <g>
+      <polyline points="{ax:.1f},{ay:.1f} {elbow_x},{sy} {line_end_x},{sy}" fill="none" stroke="{stroke_c}" stroke-width="{'1.25' if is_feat else '0.9'}" opacity="{accent_op}"/>
+      <circle cx="{ax:.1f}" cy="{ay:.1f}" r="{dot_r}" fill="#D5F5FF" stroke="{stroke_c}" stroke-width="1.2"/>
+      <circle cx="{ax:.1f}" cy="{ay:.1f}" r="{float(dot_r) + 4.5:.1f}" fill="none" stroke="#73D7FF" stroke-width="0.7" opacity="0.45">
+        <animate attributeName="r" values="{float(dot_r)+2:.1f};{float(dot_r)+9:.1f};{float(dot_r)+2:.1f}" dur="4.2s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="0.6;0;0.6" dur="4.2s" repeatCount="indefinite"/>
+      </circle>
+      <text x="{lx}" y="{sy - 8}" text-anchor="{tx_anchor}" fill="{stroke_c}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="1.8">{lm["idx"]} /</text>
+      <text x="{lx}" y="{sy + 14}" text-anchor="{tx_anchor}" fill="{name_c}" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif" font-size="{'16.5' if is_feat else '14'}" font-weight="{'700' if is_feat else '600'}" letter-spacing="1.1">{lm["name"]}</text>
+      <text x="{lx}" y="{sy + 33}" text-anchor="{tx_anchor}" fill="#8B949E" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">{commit_txt} authored</text>
+    </g>""")
+
+    # Elliptical satellite orbit tilted ~30 degrees (split back/front for true occlusion!)
+    orbit_rx, orbit_ry, orbit_tilt = 382.0, 114.0, -28.0
+    orbit_back = build_orbit_arc(orbit_rx, orbit_ry, orbit_tilt, 180, 360)
+    orbit_front = build_orbit_arc(orbit_rx, orbit_ry, orbit_tilt, 0, 180)
+    orbit_full = build_orbit_arc(orbit_rx, orbit_ry, orbit_tilt, 0, 360, steps=150) + " Z"
+
+    stars_svg = build_starfield(seed=77, count=125)
+    grid_svg = build_grid_arcs(yaw_deg, pitch_deg, tilt_deg)
     updated = dt.date.today().isoformat()
-    start_str = days[0]["date"]
-    end_str = days[-1]["date"]
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}" role="img" aria-labelledby="obsTitle obsDesc">
-  <title id="obsTitle">Contribution Observatory — {username}</title>
-  <desc id="obsDesc">Animated 3D isometric Contribution Observatory showcasing {total} real GitHub contributions across {active_days} active days, with a peak of {peak_day["count"]} on {peak_day["date"]}.</desc>
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}" role="img" aria-labelledby="planetTitle planetDesc">
+  <title id="planetTitle">The Contribution Planet — {username}</title>
+  <desc id="planetDesc">3D mathematically projected spherical planet displaying {total} real GitHub contributions across {active_days} active days, longest streak {longest_streak}, peak {peak_day["count"]} on {peak_day["date"]}, with orbiting satellite and verified repository landmarks.</desc>
   <defs>
-    <clipPath id="obsClip"><rect width="{WIDTH}" height="{HEIGHT}" rx="16" ry="16"/></clipPath>
-    <clipPath id="deckClip"><polygon points="{fmt_pts(deck_top)}"/></clipPath>
+    <clipPath id="pClip"><rect width="{WIDTH}" height="{HEIGHT}" rx="16" ry="16"/></clipPath>
+    <clipPath id="globeClip"><circle cx="{PLANET_CX}" cy="{PLANET_CY}" r="{PLANET_R + 1}"/></clipPath>
 
-    <linearGradient id="spaceBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#050810"/>
-      <stop offset="52%" stop-color="#080E1A"/>
-      <stop offset="100%" stop-color="#0D1117"/>
-    </linearGradient>
-
-    <radialGradient id="ambientSpace" cx="56%" cy="56%" r="54%">
-      <stop offset="0%" stop-color="#183E87" stop-opacity="0.28"/>
-      <stop offset="48%" stop-color="#0C1B38" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="#050810" stop-opacity="0"/>
+    <radialGradient id="spaceGrad" cx="50%" cy="46%" r="64%">
+      <stop offset="0%" stop-color="#0B162C"/>
+      <stop offset="48%" stop-color="#050A14"/>
+      <stop offset="100%" stop-color="#03060C"/>
     </radialGradient>
 
-    <radialGradient id="underPlatformGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#3898FF" stop-opacity="0.34"/>
-      <stop offset="45%" stop-color="#183E87" stop-opacity="0.18"/>
-      <stop offset="100%" stop-color="#050810" stop-opacity="0"/>
+    <radialGradient id="atmoOuter" cx="50%" cy="50%" r="50%">
+      <stop offset="68%" stop-color="#399BFF" stop-opacity="0"/>
+      <stop offset="82%" stop-color="#399BFF" stop-opacity="0.22"/>
+      <stop offset="92%" stop-color="#73D7FF" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#03060C" stop-opacity="0"/>
     </radialGradient>
 
-    <!-- Floating Platform Gradients -->
-    <linearGradient id="deckSurface" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#182233"/>
-      <stop offset="50%" stop-color="#141C29"/>
-      <stop offset="100%" stop-color="#0E1520"/>
-    </linearGradient>
-    <linearGradient id="deckFront" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#1A263A"/>
-      <stop offset="100%" stop-color="#090F1A"/>
-    </linearGradient>
-    <linearGradient id="deckRight" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#121B2B"/>
-      <stop offset="100%" stop-color="#060A12"/>
-    </linearGradient>
-    <linearGradient id="rimGlow" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#183E87" stop-opacity="0.45"/>
-      <stop offset="35%" stop-color="#3898FF" stop-opacity="0.88"/>
-      <stop offset="72%" stop-color="#67CDFF" stop-opacity="0.95"/>
-      <stop offset="100%" stop-color="#183E87" stop-opacity="0.5"/>
+    <radialGradient id="planetSphere" cx="34%" cy="30%" r="72%">
+      <stop offset="0%" stop-color="#1A3561"/>
+      <stop offset="38%" stop-color="#101D30"/>
+      <stop offset="76%" stop-color="#080F1C"/>
+      <stop offset="100%" stop-color="#040812"/>
+    </radialGradient>
+
+    <radialGradient id="planetRim" cx="50%" cy="50%" r="50%">
+      <stop offset="82%" stop-color="#73D7FF" stop-opacity="0"/>
+      <stop offset="95%" stop-color="#399BFF" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#D5F5FF" stop-opacity="0.62"/>
+    </radialGradient>
+
+    <linearGradient id="scanSweep" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#73D7FF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#D5F5FF" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#73D7FF" stop-opacity="0"/>
     </linearGradient>
 
-    <!-- Inactive Brushed Graphite Tiles -->
-    <linearGradient id="zeroTop" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#222E42"/>
-      <stop offset="100%" stop-color="#17202F"/>
-    </linearGradient>
-    <linearGradient id="zeroFront" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#161F2E"/>
-      <stop offset="100%" stop-color="#0C121D"/>
-    </linearGradient>
-    <linearGradient id="zeroRight" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#101723"/>
-      <stop offset="100%" stop-color="#080C14"/>
-    </linearGradient>
-
-    <!-- Crystalline Glass Tower Gradients (Levels 1..4 + Peak) -->
-    <linearGradient id="topL1" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#3898FF"/>
-      <stop offset="100%" stop-color="#183E87"/>
-    </linearGradient>
-    <linearGradient id="frontL1" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#3898FF" stop-opacity="0.95"/>
-      <stop offset="55%" stop-color="#2563EB" stop-opacity="0.92"/>
-      <stop offset="100%" stop-color="#10275C" stop-opacity="0.95"/>
-    </linearGradient>
-    <linearGradient id="rightL1" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#183E87"/>
-      <stop offset="100%" stop-color="#0B1B40"/>
-    </linearGradient>
-
-    <linearGradient id="topL2" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#67CDFF"/>
-      <stop offset="100%" stop-color="#2563EB"/>
-    </linearGradient>
-    <linearGradient id="frontL2" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#67CDFF" stop-opacity="0.96"/>
-      <stop offset="50%" stop-color="#2563EB" stop-opacity="0.93"/>
-      <stop offset="100%" stop-color="#122E6E" stop-opacity="0.95"/>
-    </linearGradient>
-    <linearGradient id="rightL2" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#1C4BA8"/>
-      <stop offset="100%" stop-color="#0B1F4C"/>
-    </linearGradient>
-
-    <linearGradient id="topL3" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#C2F5FF"/>
-      <stop offset="100%" stop-color="#3898FF"/>
-    </linearGradient>
-    <linearGradient id="frontL3" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#67CDFF"/>
-      <stop offset="45%" stop-color="#3898FF"/>
-      <stop offset="100%" stop-color="#143780"/>
-    </linearGradient>
-    <linearGradient id="rightL3" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#2563EB"/>
-      <stop offset="100%" stop-color="#0D255A"/>
-    </linearGradient>
-
-    <linearGradient id="topL4" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#E2FAFF"/>
-      <stop offset="100%" stop-color="#67CDFF"/>
-    </linearGradient>
-    <linearGradient id="frontL4" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#C2F5FF"/>
-      <stop offset="38%" stop-color="#3898FF"/>
-      <stop offset="100%" stop-color="#183E87"/>
-    </linearGradient>
-    <linearGradient id="rightL4" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#3898FF"/>
-      <stop offset="100%" stop-color="#102963"/>
-    </linearGradient>
-
-    <linearGradient id="frontPeak" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#E2FAFF"/>
-      <stop offset="52%" stop-color="#67CDFF"/>
-      <stop offset="100%" stop-color="#2563EB"/>
-    </linearGradient>
-    <linearGradient id="topPeak" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="65%" stop-color="#C2F5FF"/>
-      <stop offset="100%" stop-color="#67CDFF"/>
-    </linearGradient>
-
-    <!-- Peak Vertical Light Beam -->
-    <linearGradient id="peakBeamSoft" x1="0%" y1="100%" x2="0%" y2="0%">
-      <stop offset="0%" stop-color="#67CDFF" stop-opacity="0.52"/>
-      <stop offset="55%" stop-color="#3898FF" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="#3898FF" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="peakBeamCore" x1="0%" y1="100%" x2="0%" y2="0%">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
-      <stop offset="40%" stop-color="#C2F5FF" stop-opacity="0.55"/>
-      <stop offset="100%" stop-color="#67CDFF" stop-opacity="0"/>
-    </linearGradient>
-
-    <!-- Travelling Scanning Light Wave -->
-    <linearGradient id="scanWaveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#67CDFF" stop-opacity="0"/>
-      <stop offset="50%" stop-color="#C2F5FF" stop-opacity="0.34"/>
-      <stop offset="100%" stop-color="#67CDFF" stop-opacity="0"/>
-    </linearGradient>
-
-    <filter id="softBloom" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur stdDeviation="12"/>
-    </filter>
-    <filter id="bounceBlur" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur stdDeviation="15"/>
+    <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="8"/>
     </filter>
   </defs>
 
-  <g clip-path="url(#obsClip)">
-    <!-- Deep Space Atmosphere -->
-    <rect width="{WIDTH}" height="{HEIGHT}" fill="url(#spaceBg)"/>
-    <rect width="{WIDTH}" height="{HEIGHT}" fill="url(#ambientSpace)"/>
+  <g clip-path="url(#pClip)">
+    <!-- Deep Space Canvas -->
+    <rect width="{WIDTH}" height="{HEIGHT}" fill="#03060C"/>
+    <rect width="{WIDTH}" height="{HEIGHT}" fill="url(#spaceGrad)"/>
 
-    <!-- Ambient Starfield -->
-    <g id="starfield">
+    <!-- Ambient Twinkling Starfield -->
+    <g id="stars">
 {stars_svg}
     </g>
 
-    <!-- Integrated Statistics Header -->
-    <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif">
-      <!-- Metric 1 -->
-      <text x="64" y="68" fill="#6E7E96" font-size="11" font-weight="600" letter-spacing="2.4">TOTAL CONTRIBUTIONS</text>
-      <text x="64" y="114" fill="#E2FAFF" font-size="44" font-weight="700" letter-spacing="-0.5">{total:,}</text>
-
-      <!-- Subtle hairline divider -->
-      <line x1="280" y1="60" x2="280" y2="116" stroke="#243247" stroke-width="1"/>
-
-      <!-- Metric 2 -->
-      <text x="314" y="68" fill="#6E7E96" font-size="11" font-weight="600" letter-spacing="2.4">ACTIVE DAYS</text>
-      <text x="314" y="114" fill="#E2FAFF" font-size="44" font-weight="700" letter-spacing="-0.5">{active_days:,}</text>
-
-      <!-- Subtle hairline divider -->
-      <line x1="484" y1="60" x2="484" y2="116" stroke="#243247" stroke-width="1"/>
-
-      <!-- Metric 3 -->
-      <text x="518" y="68" fill="#6E7E96" font-size="11" font-weight="600" letter-spacing="2.4">PEAK CONTRIBUTIONS</text>
-      <text x="518" y="114" fill="#67CDFF" font-size="44" font-weight="700" letter-spacing="-0.5">{peak_day["count"]:,}</text>
-      <text x="588" y="112" fill="#6E7E96" font-size="12" letter-spacing="0.4">{peak_day["date"]}</text>
-
-      <!-- Right-aligned live freshness & window (kept clear of peak light beam) -->
-      <circle cx="1418" cy="64" r="3.5" fill="#67CDFF">
-        <animate attributeName="opacity" values="0.35;1;0.35" dur="3.4s" repeatCount="indefinite"/>
-      </circle>
-      <text x="1430" y="68" fill="#C2F5FF" font-size="10.5" font-weight="600" letter-spacing="2">DAILY SYNC</text>
-      <text x="1522" y="92" text-anchor="end" fill="#6E7E96" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">{start_str} → {end_str}</text>
-      <text x="1522" y="112" text-anchor="end" fill="#4E5D73" font-size="10.5">Updated {updated}</text>
+    <!-- Aerospace Heading -->
+    <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif" text-anchor="middle">
+      <text x="900" y="62" fill="#F0F6FC" font-size="22" font-weight="600" letter-spacing="6.5">CONTRIBUTION UNIVERSE</text>
+      <text x="900" y="88" fill="#8B949E" font-size="11.5" font-weight="500" letter-spacing="3.8">365 DAYS OF DEVELOPMENT</text>
     </g>
 
-    <!-- Rear Elliptical Orbital Trajectory -->
-    <path d="{orbit_back}" fill="none" stroke="#67CDFF" stroke-width="1" opacity="0.22"/>
+    <!-- Rear Orbital Path (behind planet for true 3D occlusion) -->
+    <path d="{orbit_back}" fill="none" stroke="#73D7FF" stroke-width="1" stroke-dasharray="3 5" opacity="0.28"/>
 
-    <!-- Soft Floating Light Underneath Platform -->
-    <ellipse cx="900" cy="545" rx="710" ry="72" fill="url(#underPlatformGlow)" filter="url(#softBloom)"/>
+    <!-- Atmospheric Halo -->
+    <circle cx="{PLANET_CX}" cy="{PLANET_CY}" r="{PLANET_R + 74}" fill="url(#atmoOuter)">
+      <animate attributeName="opacity" values="0.82;1;0.82" dur="9s" repeatCount="indefinite"/>
+    </circle>
 
-    <!-- Layered Architectural Foundation -->
-    <g>
-      {side_faces(deck_sub, 14.0, "#070C16", "#05080F")}
-      <polygon points="{fmt_pts(deck_sub)}" fill="#0A101B" stroke="#183E87" stroke-width="0.6" opacity="0.85"/>
-      {side_faces(deck_mid, 16.0, "#0E1522", "#090E18")}
-      <polygon points="{fmt_pts(deck_mid)}" fill="#101827" stroke="#2563EB" stroke-width="0.7" opacity="0.75"/>
-      {side_faces(deck_top, 16.0, "url(#deckFront)", "url(#deckRight)")}
-      <polygon points="{fmt_pts(deck_top)}" fill="url(#deckSurface)" stroke="url(#rimGlow)" stroke-width="1.35"/>
-    </g>
+    <!-- Planet Base Sphere -->
+    <circle cx="{PLANET_CX}" cy="{PLANET_CY}" r="{PLANET_R}" fill="url(#planetSphere)"/>
 
-    <!-- Fine Perspective Grid Lines -->
-    <g stroke="#3898FF" stroke-width="0.45" opacity="0.14">
-{chr(10).join(grid_lines)}
-    </g>
-
-    <!-- Travelling Luminous Scanning Wave across Deck -->
-    <g clip-path="url(#deckClip)">
-      <rect x="-260" y="260" width="210" height="360" fill="url(#scanWaveGrad)" transform="skewX(-28)">
-        <animate attributeName="x" values="-280;1960;1960" keyTimes="0;0.55;1" dur="14s" repeatCount="indefinite"/>
+    <!-- Fine Spherical Latitude / Longitude Grid -->
+    <g clip-path="url(#globeClip)">
+{grid_svg}
+      <!-- Subtle Atmospheric Scan Wave -->
+      <rect x="{PLANET_CX - PLANET_R - 140}" y="{PLANET_CY - PLANET_R}" width="110" height="{PLANET_R * 2}" fill="url(#scanSweep)" transform="skewX(-18)">
+        <animate attributeName="x" values="{PLANET_CX - PLANET_R - 160};{PLANET_CX + PLANET_R + 180};{PLANET_CX + PLANET_R + 180}" keyTimes="0;0.58;1" dur="16s" repeatCount="indefinite"/>
       </rect>
     </g>
 
-    <!-- Bounce Light Pool under Active Towers -->
-    <g filter="url(#bounceBlur)">
-{chr(10).join(floor_glows)}
+    <!-- 3D Fibonacci Sphere Tiles & Radial Extruded Contribution Cities -->
+    <g id="planet-tiles">
+{chr(10).join(tile_svg)}
     </g>
 
-    <!-- Crystalline Contribution Towers (strictly back-to-front sorted) -->
-    <g id="observatory-city">
-{chr(10).join(towers_svg)}
-    </g>
+    <!-- Subtle Fresnel Atmospheric Rim Overlay -->
+    <circle cx="{PLANET_CX}" cy="{PLANET_CY}" r="{PLANET_R}" fill="url(#planetRim)" pointer-events="none"/>
+    <circle cx="{PLANET_CX}" cy="{PLANET_CY}" r="{PLANET_R}" fill="none" stroke="#73D7FF" stroke-width="1.2" opacity="0.45"/>
 
-    {peak_beam_svg}
+    {peak_beacon_svg}
 
-    <!-- Front Elliptical Orbital Trajectory -->
-    <path d="{orbit_front}" fill="none" stroke="#67CDFF" stroke-width="1" opacity="0.32"/>
+    <!-- Front Orbital Path -->
+    <path d="{orbit_front}" fill="none" stroke="#73D7FF" stroke-width="1.15" opacity="0.48"/>
 
-    <!-- Orbiting Telemetry Satellite -->
-    <g opacity="0.92">
-      <animateMotion dur="34s" begin="-11s" repeatCount="indefinite" rotate="auto" path="{orbit_full}"/>
-      <rect x="-22" y="-3.8" width="14" height="7.6" rx="1" fill="#183E87" stroke="#67CDFF" stroke-width="0.7"/>
-      <line x1="-17.5" y1="-3.8" x2="-17.5" y2="3.8" stroke="#C2F5FF" stroke-width="0.5" opacity="0.75"/>
-      <line x1="-12.5" y1="-3.8" x2="-12.5" y2="3.8" stroke="#C2F5FF" stroke-width="0.5" opacity="0.75"/>
-      <rect x="8" y="-3.8" width="14" height="7.6" rx="1" fill="#183E87" stroke="#67CDFF" stroke-width="0.7"/>
-      <line x1="12.5" y1="-3.8" x2="12.5" y2="3.8" stroke="#C2F5FF" stroke-width="0.5" opacity="0.75"/>
-      <line x1="17.5" y1="-3.8" x2="17.5" y2="3.8" stroke="#C2F5FF" stroke-width="0.5" opacity="0.75"/>
-      <line x1="-8" y1="0" x2="-5" y2="0" stroke="#C2F5FF" stroke-width="1"/>
-      <line x1="5" y1="0" x2="8" y2="0" stroke="#C2F5FF" stroke-width="1"/>
-      <rect x="-5" y="-4.4" width="10" height="8.8" rx="1.4" fill="#E2FAFF" stroke="#141C29" stroke-width="0.6"/>
-      <circle cx="0" cy="-7" r="1.4" fill="#67CDFF">
-        <animate attributeName="opacity" values="0.2;1;0.2" dur="2.4s" repeatCount="indefinite"/>
+    <!-- Detailed Orbiting Telemetry Satellite (22s seamless orbit) -->
+    <g opacity="0.96">
+      <animateMotion dur="22s" begin="-4s" repeatCount="indefinite" rotate="auto" path="{orbit_full}"/>
+      <!-- Twin Blue Solar Panels -->
+      <rect x="-24" y="-4.2" width="15" height="8.4" rx="1" fill="#123C83" stroke="#73D7FF" stroke-width="0.75"/>
+      <line x1="-19" y1="-4.2" x2="-19" y2="4.2" stroke="#D5F5FF" stroke-width="0.55" opacity="0.7"/>
+      <line x1="-14" y1="-4.2" x2="-14" y2="4.2" stroke="#D5F5FF" stroke-width="0.55" opacity="0.7"/>
+      <rect x="9" y="-4.2" width="15" height="8.4" rx="1" fill="#123C83" stroke="#73D7FF" stroke-width="0.75"/>
+      <line x1="14" y1="-4.2" x2="14" y2="4.2" stroke="#D5F5FF" stroke-width="0.55" opacity="0.7"/>
+      <line x1="19" y1="-4.2" x2="19" y2="4.2" stroke="#D5F5FF" stroke-width="0.55" opacity="0.7"/>
+      <!-- Trusses & Spacecraft Body -->
+      <line x1="-9" y1="0" x2="-5.5" y2="0" stroke="#D5F5FF" stroke-width="1.1"/>
+      <line x1="5.5" y1="0" x2="9" y2="0" stroke="#D5F5FF" stroke-width="1.1"/>
+      <rect x="-5.5" y="-5" width="11" height="10" rx="1.6" fill="#DCE6F2" stroke="#080F1C" stroke-width="0.7"/>
+      <rect x="-2.8" y="-2.4" width="5.6" height="4.8" rx="0.6" fill="#399BFF"/>
+      <!-- Tiny Antenna + Blinking Navigation Light -->
+      <line x1="0" y1="5" x2="0" y2="8.5" stroke="#D5F5FF" stroke-width="0.8"/>
+      <circle cx="0" cy="-8" r="1.5" fill="#73D7FF">
+        <animate attributeName="opacity" values="0.2;1;0.2" dur="2.2s" repeatCount="indefinite"/>
       </circle>
     </g>
 
-    <!-- Readable Month Labels -->
-    <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif">
-{chr(10).join(month_labels)}
+    <!-- Fixed Scientific Project Landmark Callouts -->
+    <g id="project-landmarks">
+{chr(10).join(annotations_svg)}
     </g>
 
-    <!-- Subtle Bottom-Right Intensity Legend -->
+    <!-- Bottom Balanced Statistics Bar -->
+    <line x1="120" y1="752" x2="1680" y2="752" stroke="#1E2C42" stroke-width="1"/>
+    <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, sans-serif" text-anchor="middle">
+      <text x="340" y="794" fill="#8B949E" font-size="11" font-weight="600" letter-spacing="2.4">TOTAL CONTRIBUTIONS</text>
+      <text x="340" y="838" fill="#F0F6FC" font-size="38" font-weight="700">{total:,}</text>
+
+      <line x1="528" y1="776" x2="528" y2="844" stroke="#1E2C42" stroke-width="1"/>
+
+      <text x="716" y="794" fill="#8B949E" font-size="11" font-weight="600" letter-spacing="2.4">ACTIVE DAYS</text>
+      <text x="716" y="838" fill="#F0F6FC" font-size="38" font-weight="700">{active_days:,}</text>
+
+      <line x1="900" y1="776" x2="900" y2="844" stroke="#1E2C42" stroke-width="1"/>
+
+      <text x="1084" y="794" fill="#8B949E" font-size="11" font-weight="600" letter-spacing="2.4">LONGEST STREAK</text>
+      <text x="1084" y="838" fill="#F0F6FC" font-size="38" font-weight="700">{longest_streak:,}d</text>
+
+      <line x1="1272" y1="776" x2="1272" y2="844" stroke="#1E2C42" stroke-width="1"/>
+
+      <text x="1460" y="794" fill="#8B949E" font-size="11" font-weight="600" letter-spacing="2.4">PEAK CONTRIBUTIONS</text>
+      <text x="1460" y="838" fill="#73D7FF" font-size="38" font-weight="700">{peak_day["count"]:,}</text>
+    </g>
+
+    <!-- Quiet Footer & Intensity Legend -->
     <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" fill="#6E7E96" letter-spacing="1.2">
-      <text x="1612" y="684" text-anchor="end">LESS</text>
-      <rect x="1624" y="674" width="11" height="11" rx="2.5" fill="#1C2636" stroke="#2C3C54" stroke-width="0.6"/>
-      <rect x="1640" y="674" width="11" height="11" rx="2.5" fill="#183E87"/>
-      <rect x="1656" y="674" width="11" height="11" rx="2.5" fill="#2563EB"/>
-      <rect x="1672" y="674" width="11" height="11" rx="2.5" fill="#3898FF"/>
-      <rect x="1688" y="674" width="11" height="11" rx="2.5" fill="#67CDFF"/>
-      <rect x="1704" y="674" width="11" height="11" rx="2.5" fill="#C2F5FF"/>
-      <text x="1726" y="684">MORE</text>
+      <text x="96" y="878">UPDATED {updated} · LIVE DATA FOR @{username.upper()}</text>
+      <text x="1592" y="878" text-anchor="end">LESS</text>
+      <rect x="1604" y="868" width="11" height="11" rx="2.5" fill="#101D30" stroke="#1E3557" stroke-width="0.6"/>
+      <rect x="1620" y="868" width="11" height="11" rx="2.5" fill="#123C83"/>
+      <rect x="1636" y="868" width="11" height="11" rx="2.5" fill="#2563EB"/>
+      <rect x="1652" y="868" width="11" height="11" rx="2.5" fill="#399BFF"/>
+      <rect x="1668" y="868" width="11" height="11" rx="2.5" fill="#73D7FF"/>
+      <rect x="1684" y="868" width="11" height="11" rx="2.5" fill="#D5F5FF"/>
+      <text x="1704" y="878">MORE</text>
     </g>
   </g>
 
-  <!-- Crisp Outer Border -->
-  <rect x="0.75" y="0.75" width="{WIDTH - 1.5}" height="{HEIGHT - 1.5}" rx="16" ry="16" fill="none" stroke="#243044" stroke-width="1.2"/>
+  <rect x="0.75" y="0.75" width="{WIDTH - 1.5}" height="{HEIGHT - 1.5}" rx="16" ry="16" fill="none" stroke="#1F2D42" stroke-width="1.2"/>
 </svg>
 """
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate the animated 3D Contribution Observatory SVG.")
-    parser.add_argument("--username", default=DEFAULT_USER, help="GitHub username")
-    parser.add_argument("--input", default=None, help="Optional local JSON file with contribution data")
-    parser.add_argument("--output", default=str(DEFAULT_OUT), help="Output SVG path")
+    parser = argparse.ArgumentParser(description="Generate The Contribution Planet 3D SVG.")
+    parser.add_argument("--username", default=DEFAULT_USER)
+    parser.add_argument("--input", default=None, help="Optional local contributions JSON file")
+    parser.add_argument("--repo-stats", default=None, help="Optional local JSON mapping repo->commits")
+    parser.add_argument("--output", default=str(DEFAULT_OUT))
     args = parser.parse_args()
 
     try:
         days = load_contributions(args.username, args.input)
-        svg = build_svg(days, args.username)
+        repo_stats = load_repo_stats(args.username, args.repo_stats)
+        svg = build_svg(days, repo_stats, args.username)
     except Exception as exc:
-        print(f"[error] Failed to generate Contribution Observatory: {exc}", file=sys.stderr)
+        print(f"[error] Failed to generate Contribution Planet: {exc}", file=sys.stderr)
         return 1
 
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(svg, encoding="utf-8")
-    total = sum(d["count"] for d in days)
-    print(f"Wrote {out_path} ({out_path.stat().st_size:,} bytes) — {total} contributions across {len(days)} days")
+    print(f"Wrote {out_path} ({out_path.stat().st_size:,} bytes) — {sum(d['count'] for d in days)} contributions, {len(days)} days")
     return 0
 
 

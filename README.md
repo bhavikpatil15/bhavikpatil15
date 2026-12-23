@@ -21,21 +21,10 @@
 
 ### 01 · Personal Portfolio
 
-
-
-
 https://github.com/user-attachments/assets/dfec5303-7926-4636-81ff-d46bda44d0e2
 
-
-
-
-
-
-
-
-
 Interactive developer portfolio opening with a live collaborative cursor swarm that constructs the hero interface in real time.  
-`TypeScript` · `React` · `Vite` · `Tailwind CSS` &nbsp;&nbsp;|&nbsp;&nbsp; [Live Demo](https://portfolio-public-amber.vercel.app) · [GitHub](https://github.com/bhavikpatil15/portfolio)
+`TypeScript` · `React` · `Vite` · `Tailwind CSS` &nbsp;&nbsp;|&nbsp;&nbsp; [Live Demo — Cosmocom.in](https://cosmocom.in) · [GitHub](https://github.com/bhavikpatil15/portfolio)
 
 ---
 

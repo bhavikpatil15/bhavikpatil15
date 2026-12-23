@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#C9D1D9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Python">
+  <path d="M12 3c-2.5 0-4 1-4 3v2h4v1H7c-2 0-3 1.5-3 3.5S5 16 7 16h1v-2c0-1.6 1.4-3 3-3h4c1.1 0 2-.9 2-2V6c0-2-1.5-3-5-3Z"/>
+  <path d="M12 21c2.5 0 4-1 4-3v-2h-4v-1h5c2 0 3-1.5 3-3.5S19 8 17 8h-1v2c0 1.6-1.4 3-3 3H9c-1.1 0-2 .9-2 2v3c0 2 1.5 3 5 3Z" stroke="#79C0FF"/>
+  <circle cx="9.6" cy="5.8" r="0.7" fill="#F0F6FC" stroke="none"/>
+  <circle cx="14.4" cy="18.2" r="0.7" fill="#79C0FF" stroke="none"/>
+</svg>

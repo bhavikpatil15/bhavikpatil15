@@ -98,6 +98,10 @@ Reinforcement learning agent trained with Proximal Policy Optimization (PPO) and
   <img src="assets/contributions.svg" width="100%" alt="3D isometric GitHub contribution graph for bhavikpatil15" />
 </p>
 
+<p align="center">
+  <sub><a href="https://universe.cosmocom.in">Explore my universe ↗</a></sub>
+</p>
+
 ## Stack
 
 <table>
